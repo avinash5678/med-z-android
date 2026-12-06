@@ -31,8 +31,11 @@ import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Appointment
 import com.example.data.model.Prescription
+import com.example.data.repository.SharedHealthState
 import com.example.ui.components.AnimatedVitalNumber
 import com.example.ui.components.BentoTile
 import com.example.ui.components.EcgWaveformCanvas
@@ -69,16 +73,16 @@ import com.example.ui.components.UserAvatar
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
-import com.example.ui.viewmodel.HomeDashboardData
 import com.example.util.ClinicalEvaluator
 import com.example.util.ClinicalSeverity
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    dashboardData: HomeDashboardData,
+    state: SharedHealthState,
     onToggleTheme: () -> Unit,
     onRetry: () -> Unit,
+    onCallEmergency: (String) -> Unit,
     onNavigateToAssistant: () -> Unit,
     onNavigateToScan: () -> Unit,
     onNavigateToHealth: () -> Unit,
@@ -93,11 +97,40 @@ fun HomeScreen(
     val colors = MedZTheme.colors
     var showNotificationsSheet by remember { mutableStateOf(false) }
 
-    val latestMetric = dashboardData.latestMetric
-    val overallStatus = remember(latestMetric) { ClinicalEvaluator.overallVitalsStatus(latestMetric) }
-    val computedHrv = remember(dashboardData.allMetrics) { ClinicalEvaluator.computeHrvSdnnMs(dashboardData.allMetrics) }
-    val nextAppointment = dashboardData.upcomingAppointments.firstOrNull()
-    val hasNotificationDot = nextAppointment != null || dashboardData.recentPrescriptions.any { it.status == "active" }
+    // Single source of truth per-metric latest real readings (never stale or mismatched)
+    val latestHrMetric = state.latestHeartRateMetric
+    val latestBpMetric = state.latestBpMetric
+    val latestGlucoseMetric = state.latestGlucoseMetric
+    val latestHr = latestHrMetric?.heartRate
+    val latestBpSys = latestBpMetric?.bloodPressureSys
+    val latestBpDia = latestBpMetric?.bloodPressureDia
+    val latestSugar = latestGlucoseMetric?.bloodSugar
+
+    val overallStatus = remember(latestHr, latestBpSys, latestBpDia, latestSugar, state.userProfile?.age) {
+        ClinicalEvaluator.overallVitalsStatus(
+            latestHr = latestHr,
+            latestBpSys = latestBpSys,
+            latestBpDia = latestBpDia,
+            latestSugar = latestSugar,
+            age = state.userProfile?.age
+        )
+    }
+    val outOfRangeAlert = remember(latestHr, latestBpSys, latestBpDia, latestSugar) {
+        ClinicalEvaluator.detectOutOfRangeAlert(latestHr, latestBpSys, latestBpDia, latestSugar)
+    }
+    val computedHrv = remember(state.metrics) {
+        ClinicalEvaluator.computeHrvSdnnMs(state.metrics)
+    }
+    val hrUpdatedLabel = remember(latestHrMetric) {
+        latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date) }?.takeIf { it.isNotBlank() }
+    }
+    val bpUpdatedLabel = remember(latestBpMetric) {
+        latestBpMetric?.let { ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date) }?.takeIf { it.isNotBlank() }
+    }
+
+    val nextAppointment = state.upcomingAppointments.firstOrNull()
+    val recentPrescriptions = state.prescriptions.take(3)
+    val hasNotificationDot = nextAppointment != null || state.activePrescriptions.isNotEmpty() || outOfRangeAlert != null
 
     Box(
         modifier = modifier
@@ -128,13 +161,13 @@ fun HomeScreen(
                             .padding(end = 8.dp)
                     ) {
                         UserAvatar(
-                            photoUrl = dashboardData.authPhotoUrl,
-                            displayName = dashboardData.fullDisplayName,
+                            photoUrl = state.authPhotoUrl,
+                            displayName = state.fullDisplayName,
                             size = 44.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Hello, ${dashboardData.firstName}!",
+                            text = "Hello, ${state.firstName}!",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.inkPrimary,
@@ -182,18 +215,80 @@ fun HomeScreen(
                 }
             }
 
+            // Critical Out-of-Range Vital Alert Banner (real values only)
+            if (outOfRangeAlert != null) {
+                item {
+                    MedZCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_out_of_range_alert"),
+                        containerColor = colors.danger.copy(alpha = if (colors.isDark) 0.24f else 0.12f),
+                        cornerRadius = MedZRadii.tile
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = "Out of range vital alert",
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Out-of-Range Vital Alert",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.danger
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = outOfRangeAlert,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkPrimary
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val emergencyNum = extractPhoneNumber(state.userProfile?.emergencyContact)
+                                Button(
+                                    onClick = { onCallEmergency(emergencyNum ?: "911") },
+                                    shape = RoundedCornerShape(MedZRadii.chip),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.danger,
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Phone,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (emergencyNum != null) "Call Emergency Contact" else "Call 911",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Friendly error banner with retry
-            if (dashboardData.errorMessage != null) {
+            if (state.errorMessage != null) {
                 item {
                     ErrorRetryCard(
-                        message = dashboardData.errorMessage,
+                        message = state.errorMessage,
                         onRetry = onRetry
                     )
                 }
             }
 
             // 3. Loading Skeleton OR Hero Anatomical 3D Heart with Floating Glass Cards
-            if (dashboardData.isLoading && latestMetric == null && dashboardData.recentPrescriptions.isEmpty()) {
+            if (state.isLoading && state.metrics.isEmpty() && state.prescriptions.isEmpty()) {
                 item {
                     SkeletonBox(
                         modifier = Modifier
@@ -214,10 +309,12 @@ fun HomeScreen(
             } else {
                 item {
                     HeartHeroStage(
-                        heartRate = latestMetric?.heartRate,
-                        bpSys = latestMetric?.bloodPressureSys,
-                        bpDia = latestMetric?.bloodPressureDia,
-                        computedHrvMs = computedHrv,
+                        heartRate = latestHr,
+                        hrUpdatedLabel = hrUpdatedLabel,
+                        bpSys = latestBpSys,
+                        bpDia = latestBpDia,
+                        bpUpdatedLabel = bpUpdatedLabel,
+                        computedHrvMs = if (latestHr != null) computedHrv else null,
                         overallStatusLabel = overallStatus.label,
                         overallStatusSeverity = overallStatus.severity,
                         onMeasureClick = onNavigateToEcg,
@@ -255,7 +352,7 @@ fun HomeScreen(
                         ) {
                             BentoTile(
                                 title = "Medicines",
-                                subtitle = "Drug guide",
+                                subtitle = "Tracker & guide",
                                 icon = Icons.Outlined.Medication,
                                 containerColor = colors.bentoButter,
                                 onClick = onNavigateToMedicines,
@@ -307,18 +404,18 @@ fun HomeScreen(
                     }
                 }
 
-                if (dashboardData.recentPrescriptions.isEmpty()) {
+                if (recentPrescriptions.isEmpty()) {
                     item {
                         EmptyStateCard(
                             title = "No prescriptions yet",
-                            subtitle = "Scan a prescription slip or note to extract dosages automatically.",
+                            subtitle = "Scan a prescription slip or note to review and save dosages.",
                             actionLabel = "Scan Prescription",
                             onActionClick = onNavigateToScan,
                             showIllustration = false
                         )
                     }
                 } else {
-                    items(dashboardData.recentPrescriptions, key = { it.id.ifBlank { it.hashCode() } }) { rx ->
+                    items(recentPrescriptions, key = { it.id.ifBlank { it.hashCode() } }) { rx ->
                         EditorialPrescriptionRow(
                             prescription = rx,
                             onClick = onNavigateToPrescriptionHistory
@@ -346,13 +443,39 @@ fun HomeScreen(
                     color = colors.inkPrimary
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                if (nextAppointment == null && dashboardData.recentPrescriptions.isEmpty()) {
+                if (nextAppointment == null && state.activePrescriptions.isEmpty() && outOfRangeAlert == null) {
                     Text(
-                        text = "You're all caught up. Upcoming appointments and active prescriptions will appear here.",
+                        text = "You're all caught up. Upcoming appointments, vital alerts, and active prescriptions will appear here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkSecondary
                     )
                 } else {
+                    if (outOfRangeAlert != null) {
+                        MedZCard(
+                            containerColor = colors.danger.copy(alpha = 0.14f),
+                            cornerRadius = 20.dp,
+                            onClick = {
+                                showNotificationsSheet = false
+                                onNavigateToHealth()
+                            }
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Vital Threshold Alert",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.danger,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = outOfRangeAlert,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkPrimary
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                     if (nextAppointment != null) {
                         MedZCard(
                             containerColor = colors.bentoMint,
@@ -379,7 +502,7 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                     }
-                    dashboardData.recentPrescriptions.filter { it.status == "active" }.take(2).forEach { rx ->
+                    state.activePrescriptions.take(2).forEach { rx ->
                         MedZCard(
                             containerColor = colors.bentoGray,
                             cornerRadius = 20.dp,
@@ -412,11 +535,19 @@ fun HomeScreen(
     }
 }
 
+private fun extractPhoneNumber(contact: String?): String? {
+    if (contact.isNullOrBlank()) return null
+    val digits = contact.filter { it.isDigit() || it == '+' }
+    return if (digits.count { it.isDigit() } >= 7) digits else null
+}
+
 @Composable
 private fun HeartHeroStage(
     heartRate: Int?,
+    hrUpdatedLabel: String?,
     bpSys: Int?,
     bpDia: Int?,
+    bpUpdatedLabel: String?,
     computedHrvMs: Int?,
     overallStatusLabel: String,
     overallStatusSeverity: ClinicalSeverity,
@@ -442,7 +573,7 @@ private fun HeartHeroStage(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(336.dp)
+            .height(344.dp)
             .clip(RoundedCornerShape(MedZRadii.hero))
             .background(stageBg)
             .testTag("home_heart_hero_stage")
@@ -470,7 +601,7 @@ private fun HeartHeroStage(
                 )
         )
 
-        // Top overlay chips: Computed Status + Measure Heart Rate action
+        // Top overlay chips: Computed Status + Pulse Timer action
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -512,13 +643,13 @@ private fun HeartHeroStage(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Measure ECG",
+                    contentDescription = "Tap Pulse Timer",
                     tint = colors.tabActiveIcon,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Measure",
+                    text = "Tap Pulse",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = colors.tabActiveIcon
@@ -535,19 +666,32 @@ private fun HeartHeroStage(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            // Left floating glass card: Latest Heart Rate + Mini ECG line
+            // Left floating glass card: Latest Heart Rate + ECG / flat baseline
             MedZCard(
                 modifier = Modifier.weight(1f),
                 containerColor = colors.cardGlass,
                 cornerRadius = 22.dp,
-                onClick = onMeasureClick
+                onClick = onHealthClick
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "ECG",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.inkSecondary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Heart Rate",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.inkSecondary
+                        )
+                        if (hrUpdatedLabel != null) {
+                            Text(
+                                text = hrUpdatedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkMuted
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (heartRate != null) {
@@ -556,6 +700,13 @@ private fun HeartHeroStage(
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = colors.inkPrimary
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "bpm",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary,
+                                modifier = Modifier.padding(bottom = 3.dp)
+                            )
                         } else {
                             Text(
                                 text = "—",
@@ -563,28 +714,29 @@ private fun HeartHeroStage(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "No data",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkMuted,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "bpm",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                            modifier = Modifier.padding(bottom = 3.dp)
-                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     EcgWaveformCanvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(32.dp),
+                            .height(30.dp),
                         lineColor = colors.accent,
                         cycles = 1.8f,
-                        strokeWidth = 1.8.dp
+                        strokeWidth = 1.8.dp,
+                        isFlatLine = heartRate == null
                     )
                 }
             }
 
-            // Right floating glass card: Computed HRV or Blood Pressure
+            // Right floating glass card: Real HRV (only with >=3 real readings) OR Real BP OR Empty CTA
             MedZCard(
                 modifier = Modifier.weight(1f),
                 containerColor = colors.cardGlass,
@@ -611,7 +763,7 @@ private fun HeartHeroStage(
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    if (computedHrvMs != null) {
+                    if (computedHrvMs != null && heartRate != null) {
                         val stress = ClinicalEvaluator.evaluateStress(heartRate, computedHrvMs)
                         Text(
                             text = "Stress: ${stress.label}",
@@ -636,9 +788,11 @@ private fun HeartHeroStage(
                     } else if (bpSys != null && bpDia != null) {
                         val bpAssessment = ClinicalEvaluator.evaluateBloodPressure(bpSys, bpDia)
                         Text(
-                            text = "Status: ${bpAssessment.label}",
+                            text = bpUpdatedLabel?.let { "${bpAssessment.label} • $it" } ?: bpAssessment.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.inkSecondary
+                            color = colors.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
@@ -658,9 +812,9 @@ private fun HeartHeroStage(
                         }
                     } else {
                         Text(
-                            text = "Status: Not logged",
+                            text = "No data yet",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.inkSecondary
+                            color = colors.inkMuted
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -733,7 +887,7 @@ private fun DoctorStripCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 RoundIconButton(
-                    icon = Icons.Outlined.Phone,
+                    icon = Icons.Outlined.CalendarToday,
                     contentDescription = "View appointment details",
                     onClick = onOpenRecords,
                     containerColor = buttonBg,

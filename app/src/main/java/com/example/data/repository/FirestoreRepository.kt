@@ -398,4 +398,82 @@ class FirestoreRepository(
             throw e
         }
     }
+
+    suspend fun deleteMetric(metricId: String) {
+        val uid = requireUserId()
+        val docRef = db.collection("users").document(uid).collection("healthMetrics").document(metricId)
+        try {
+            docRef.delete().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            throw e
+        }
+    }
+
+    suspend fun updateAppointment(appointment: Appointment) {
+        val uid = requireUserId()
+        require(appointment.id.isNotBlank()) { "Appointment id is required for update." }
+        val docRef = db.collection("users").document(uid).collection("appointments").document(appointment.id)
+        val payload = mapOf(
+            "doctorName" to appointment.doctorName,
+            "specialty" to appointment.specialty,
+            "clinicName" to appointment.clinicName,
+            "date" to appointment.date,
+            "time" to appointment.time,
+            "status" to appointment.status,
+            "notes" to appointment.notes,
+            "type" to appointment.type,
+            "updatedAt" to FieldValue.serverTimestamp()
+        ).filterValues { it != null }
+
+        try {
+            docRef.update(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            throw e
+        }
+    }
+
+    suspend fun clearChatHistory() {
+        val uid = requireUserId()
+        try {
+            val snap = db.collection("users").document(uid).collection("chatMessages").get().await()
+            for (doc in snap.documents) {
+                doc.reference.delete().await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid/chatMessages")
+            throw e
+        }
+    }
+
+    suspend fun deleteAllUserData() {
+        val uid = requireUserId()
+        val userDoc = db.collection("users").document(uid)
+        val subcollections = listOf("healthMetrics", "prescriptions", "appointments", "records", "chatMessages")
+        try {
+            for (sub in subcollections) {
+                val snap = userDoc.collection(sub).get().await()
+                for (doc in snap.documents) {
+                    doc.reference.delete().await()
+                }
+            }
+            userDoc.delete().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, userDoc.path)
+            throw e
+        }
+    }
+
+    suspend fun purgeLegacySampleDataOnce(context: Context, userId: String) {
+        SampleDataMigration.purgeLegacySampleDataOnce(context, userId, db)
+    }
 }

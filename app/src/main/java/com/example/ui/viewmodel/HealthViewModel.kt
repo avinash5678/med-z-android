@@ -4,95 +4,41 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.HealthMetric
 import com.example.data.repository.FirestoreRepository
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import kotlinx.coroutines.Job
+import com.example.data.repository.HealthStore
+import com.example.data.repository.SharedHealthState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
-data class HealthTrackerState(
-    val metricsList: List<HealthMetric> = emptyList(),
-    val latestMetric: HealthMetric? = null,
+data class HealthUiControls(
     val selectedRangeDays: Int = 7,
-    val userAge: Int? = null,
-    val firstName: String = "there",
-    val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
-    val errorMessage: String? = null
+    val actionError: String? = null
 )
 
 class HealthViewModel(
     private val userId: String,
-    private val firestoreRepository: FirestoreRepository
+    private val firestoreRepository: FirestoreRepository,
+    private val healthStore: HealthStore
 ) : ViewModel() {
 
-    private var observeJob: Job? = null
+    val sharedState: StateFlow<SharedHealthState> = healthStore.state
 
-    private val _uiState = MutableStateFlow(
-        HealthTrackerState(
-            firstName = Firebase.auth.currentUser?.displayName
-                ?.trim()?.split(Regex("\\s+"))?.firstOrNull().orEmpty().ifBlank { "there" },
-            isLoading = true
-        )
-    )
-    val uiState: StateFlow<HealthTrackerState> = _uiState.asStateFlow()
-
-    init {
-        observeData()
-    }
-
-    private fun observeData() {
-        observeJob?.cancel()
-        observeJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-
-            launch {
-                firestoreRepository.observeUserProfile(userId)
-                    .catch { /* Non-fatal */ }
-                    .collect { profile ->
-                        val first = profile?.fullName?.takeIf { it.isNotBlank() }
-                            ?.trim()?.split(Regex("\\s+"))?.firstOrNull()
-                            ?: Firebase.auth.currentUser?.displayName?.trim()?.split(Regex("\\s+"))?.firstOrNull()
-                            ?: "there"
-                        _uiState.value = _uiState.value.copy(
-                            userAge = profile?.age,
-                            firstName = first
-                        )
-                    }
-            }
-
-            launch {
-                firestoreRepository.observeMetrics(userId)
-                    .catch { error ->
-                        _uiState.value = _uiState.value.copy(
-                            isLoading = false,
-                            errorMessage = error.localizedMessage ?: "Could not load health metrics."
-                        )
-                    }
-                    .collect { metrics ->
-                        _uiState.value = _uiState.value.copy(
-                            metricsList = metrics,
-                            latestMetric = metrics.firstOrNull(),
-                            isLoading = false
-                        )
-                    }
-            }
-        }
-    }
+    private val _controls = MutableStateFlow(HealthUiControls())
+    val controls: StateFlow<HealthUiControls> = _controls.asStateFlow()
 
     fun setRangeDays(days: Int) {
-        _uiState.value = _uiState.value.copy(selectedRangeDays = days)
+        _controls.value = _controls.value.copy(selectedRangeDays = days)
     }
 
     fun refresh() {
-        observeData()
+        healthStore.refresh()
     }
 
     fun logHeartRateReading(bpm: Int, onSuccess: () -> Unit = {}) {
@@ -121,11 +67,15 @@ class HealthViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            _controls.value = _controls.value.copy(isSaving = true, actionError = null)
+            // Store date in UTC yyyy-MM-dd while serverTimestamp stores exact UTC instant
+            val utcDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date())
+
             val metric = HealthMetric(
                 userId = userId,
-                date = todayStr,
+                date = utcDate,
                 heartRate = heartRate,
                 bloodPressureSys = bpSys,
                 bloodPressureDia = bpDia,
@@ -138,18 +88,18 @@ class HealthViewModel(
 
             try {
                 firestoreRepository.logMetric(metric)
-                _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
+                _controls.value = _controls.value.copy(isSaving = false, saveSuccess = true)
                 onSuccess()
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
+                _controls.value = _controls.value.copy(
                     isSaving = false,
-                    errorMessage = e.localizedMessage ?: "Failed to log health vitals."
+                    actionError = e.localizedMessage ?: "Failed to save vitals. Please retry."
                 )
             }
         }
     }
 
     fun clearStatus() {
-        _uiState.value = _uiState.value.copy(errorMessage = null, saveSuccess = false)
+        _controls.value = _controls.value.copy(actionError = null, saveSuccess = false)
     }
 }

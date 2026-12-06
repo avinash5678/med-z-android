@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -60,7 +61,17 @@ class MainActivity : ComponentActivity() {
                         darkMode = darkMode,
                         onSelectVisualTheme = { themePrefs.setVisualTheme(it) },
                         onToggleVisualTheme = { themePrefs.toggleVisualTheme() },
-                        onSelectDarkMode = { themePrefs.setDarkMode(it) }
+                        onSelectDarkMode = { themePrefs.setDarkMode(it) },
+                        onScreenshotProtectionChanged = { enabled ->
+                            if (enabled) {
+                                window.setFlags(
+                                    WindowManager.LayoutParams.FLAG_SECURE,
+                                    WindowManager.LayoutParams.FLAG_SECURE
+                                )
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                        }
                     )
                 }
             }
@@ -74,7 +85,8 @@ fun MedZAppRoot(
     darkMode: MedZDarkMode,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
     onToggleVisualTheme: () -> Unit,
-    onSelectDarkMode: (MedZDarkMode) -> Unit
+    onSelectDarkMode: (MedZDarkMode) -> Unit,
+    onScreenshotProtectionChanged: (Boolean) -> Unit
 ) {
     val auth = Firebase.auth
     var currentUser by remember { mutableStateOf(auth.currentUser) }
@@ -110,6 +122,7 @@ fun MedZAppRoot(
                 onSelectVisualTheme = onSelectVisualTheme,
                 onToggleVisualTheme = onToggleVisualTheme,
                 onSelectDarkMode = onSelectDarkMode,
+                onScreenshotProtectionChanged = onScreenshotProtectionChanged,
                 onSignOut = {
                     authViewModel.signOut()
                 }

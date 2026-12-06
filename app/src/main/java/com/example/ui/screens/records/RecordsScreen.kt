@@ -1,6 +1,8 @@
 package com.example.ui.screens.records
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,9 +34,12 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -46,9 +51,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -98,21 +106,34 @@ fun RecordsScreen(
     onNavigateToEcg: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.sharedState.collectAsState()
+    val controls by viewModel.controls.collectAsState()
     val colors = MedZTheme.colors
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
 
     var showAddRecordSheet by remember { mutableStateOf(false) }
     var showBookAppointmentSheet by remember { mutableStateOf(false) }
+    var editingAppointment by remember { mutableStateOf<Appointment?>(null) }
 
-    val upcomingAppointments = remember(state.appointments) {
-        state.appointments.filter { it.status == "upcoming" }
+    val upcomingAppointments = state.upcomingAppointments
+    val filteredRecords = remember(state.records, controls.selectedCategory, controls.searchQuery) {
+        val byCat = if (controls.selectedCategory == "All") {
+            state.records
+        } else {
+            state.records.filter { it.category.equals(controls.selectedCategory, ignoreCase = true) }
+        }
+        val q = controls.searchQuery.trim()
+        if (q.isBlank()) byCat
+        else byCat.filter { r ->
+            r.title.contains(q, ignoreCase = true) ||
+                (r.doctorOrLab?.contains(q, ignoreCase = true) == true) ||
+                (r.keyFindings?.contains(q, ignoreCase = true) == true) ||
+                (r.notes?.contains(q, ignoreCase = true) == true)
+        }
     }
-    val filteredRecords = remember(state.records, state.selectedCategory) {
-        if (state.selectedCategory == "All") state.records
-        else state.records.filter { it.category.equals(state.selectedCategory, ignoreCase = true) }
-    }
-    val latestMetric = state.recentMetrics.firstOrNull()
+
+    val latestHrMetric = state.latestHeartRateMetric
 
     Box(
         modifier = modifier
@@ -144,7 +165,10 @@ fun RecordsScreen(
                         RoundIconButton(
                             icon = Icons.Outlined.CalendarToday,
                             contentDescription = "Schedule appointment",
-                            onClick = { showBookAppointmentSheet = true },
+                            onClick = {
+                                editingAppointment = null
+                                showBookAppointmentSheet = true
+                            },
                             modifier = Modifier.testTag("records_book_appointment_button")
                         )
                         RoundIconButton(
@@ -165,7 +189,7 @@ fun RecordsScreen(
                     items(RecordCategories) { category ->
                         PillChip(
                             label = category,
-                            selected = state.selectedCategory == category,
+                            selected = controls.selectedCategory == category,
                             onClick = { viewModel.setCategoryFilter(category) },
                             modifier = Modifier.testTag("filter_chip_${category.lowercase()}")
                         )
@@ -173,11 +197,90 @@ fun RecordsScreen(
                 }
             }
 
-            if (state.errorMessage != null) {
+            // 2b. Compact Search Bar
+            item {
+                OutlinedTextField(
+                    value = controls.searchQuery,
+                    onValueChange = { viewModel.setSearchQuery(it) },
+                    placeholder = {
+                        Text(
+                            text = "Search labs, clinics, findings...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkMuted
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = if (controls.searchQuery.isNotBlank()) {
+                        {
+                            RoundIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                onClick = { viewModel.setSearchQuery("") },
+                                size = 32.dp
+                            )
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(MedZRadii.chip),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.cardSurface,
+                        unfocusedContainerColor = colors.cardSurface,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("records_search_input")
+                )
+            }
+
+            // Undo Delete Banner
+            if (controls.lastDeletedRecord != null) {
+                item {
+                    MedZCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = colors.tabActiveBg,
+                        cornerRadius = 18.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Deleted \"${controls.lastDeletedRecord?.title}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.tabActiveIcon,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { viewModel.undoDeleteRecord() }) {
+                                Text("Undo", color = colors.accent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val err = controls.actionError ?: state.errorMessage
+            if (err != null) {
                 item {
                     ErrorRetryCard(
-                        message = state.errorMessage ?: "Could not load records.",
-                        onRetry = { viewModel.refresh() }
+                        message = err,
+                        onRetry = {
+                            viewModel.clearError()
+                            viewModel.refresh()
+                        }
                     )
                 }
             }
@@ -190,38 +293,35 @@ fun RecordsScreen(
                     SkeletonBox(modifier = Modifier.fillMaxWidth().height(130.dp), cornerRadius = MedZRadii.card)
                 }
             } else {
-                // 3. Diagnostics Section (Reference 1 Right Screen: Sky Blue ECG Card + Soft Mint Green Metric Card)
+                // 3. Diagnostics Section (strictly unified with Home & Health via SharedHealthState)
                 item {
                     DiagnosticsSnapshotPair(
-                        latestMetric = latestMetric,
-                        recentMetrics = state.recentMetrics,
+                        latestHrMetric = latestHrMetric,
+                        allMetrics = state.metrics,
                         onOpenEcg = onNavigateToEcg
                     )
                 }
 
                 // 4. Upcoming Appointment Card in Soft Mint Green
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Appointments",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkPrimary
-                        )
-                    }
+                    Text(
+                        text = "Appointments",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.inkPrimary
+                    )
                 }
 
                 if (upcomingAppointments.isEmpty()) {
                     item {
                         EmptyStateCard(
                             title = "No upcoming appointments",
-                            subtitle = "Add your next clinic or telehealth visit to keep schedules handy.",
+                            subtitle = "Add your next clinic or telehealth visit and sync it to your calendar.",
                             actionLabel = "Schedule Visit",
-                            onActionClick = { showBookAppointmentSheet = true },
+                            onActionClick = {
+                                editingAppointment = null
+                                showBookAppointmentSheet = true
+                            },
                             showIllustration = false
                         )
                     }
@@ -230,12 +330,28 @@ fun RecordsScreen(
                         MintAppointmentCard(
                             appointment = appt,
                             onChatClick = onNavigateToAssistant,
+                            onEditClick = {
+                                editingAppointment = appt
+                                showBookAppointmentSheet = true
+                            },
+                            onAddToCalendarClick = {
+                                val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                                    data = CalendarContract.Events.CONTENT_URI
+                                    putExtra(CalendarContract.Events.TITLE, "Doctor Visit: ${appt.doctorName}")
+                                    putExtra(CalendarContract.Events.EVENT_LOCATION, appt.clinicName ?: "")
+                                    putExtra(
+                                        CalendarContract.Events.DESCRIPTION,
+                                        listOfNotNull(appt.specialty, appt.notes, "Scheduled in Med Z (${appt.date} ${appt.time})").joinToString("\n")
+                                    )
+                                }
+                                runCatching { context.startActivity(calIntent) }
+                            },
                             onCancelClick = { viewModel.cancelAppointment(appt.id) }
                         )
                     }
                 }
 
-                // 5. Medical Records List with Swipe-to-Delete
+                // 5. Medical Records List with Swipe-to-Delete + 1-Tap Share
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -261,7 +377,13 @@ fun RecordsScreen(
                 if (filteredRecords.isEmpty()) {
                     item {
                         EmptyStateCard(
-                            title = if (state.selectedCategory == "All") "No medical records yet" else "No ${state.selectedCategory} records",
+                            title = if (controls.searchQuery.isNotBlank()) {
+                                "No matching records"
+                            } else if (controls.selectedCategory == "All") {
+                                "No medical records yet"
+                            } else {
+                                "No ${controls.selectedCategory} records"
+                            },
                             subtitle = "Upload lab reports, imaging summaries, or vaccine cards to your cloud vault.",
                             actionLabel = "Add Record",
                             onActionClick = { showAddRecordSheet = true },
@@ -274,7 +396,7 @@ fun RecordsScreen(
                             confirmValueChange = { value ->
                                 if (value == SwipeToDismissBoxValue.EndToStart) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    viewModel.deleteHealthRecord(record.id)
+                                    viewModel.deleteHealthRecord(record)
                                     true
                                 } else {
                                     false
@@ -303,7 +425,25 @@ fun RecordsScreen(
                                 }
                             }
                         ) {
-                            HealthRecordCard(record = record)
+                            HealthRecordCard(
+                                record = record,
+                                onShare = {
+                                    val shareBody = buildString {
+                                        appendLine("Med Z Health Record")
+                                        appendLine("Title: ${record.title}")
+                                        appendLine("Category: ${record.category} | Date: ${record.date}")
+                                        if (!record.doctorOrLab.isNullOrBlank()) appendLine("Provider/Lab: ${record.doctorOrLab}")
+                                        if (!record.keyFindings.isNullOrBlank()) appendLine("Findings: ${record.keyFindings}")
+                                        if (!record.notes.isNullOrBlank()) appendLine("Notes: ${record.notes}")
+                                    }
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, record.title)
+                                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share Health Record")) }
+                                }
+                            )
                         }
                     }
                 }
@@ -313,7 +453,7 @@ fun RecordsScreen(
 
     if (showAddRecordSheet) {
         AddRecordBottomSheet(
-            isSaving = state.isSaving,
+            isSaving = controls.isSaving,
             onDismiss = { showAddRecordSheet = false },
             onOpenScanner = {
                 showAddRecordSheet = false
@@ -334,20 +474,42 @@ fun RecordsScreen(
     }
 
     if (showBookAppointmentSheet) {
+        val currentEdit = editingAppointment
         ScheduleAppointmentBottomSheet(
-            isSaving = state.isSaving,
-            onDismiss = { showBookAppointmentSheet = false },
+            existing = currentEdit,
+            isSaving = controls.isSaving,
+            onDismiss = {
+                showBookAppointmentSheet = false
+                editingAppointment = null
+            },
             onSave = { doctor, specialty, clinic, date, time, type, notes ->
-                viewModel.bookAppointment(
-                    doctorName = doctor,
-                    specialty = specialty,
-                    clinicName = clinic,
-                    date = date,
-                    time = time,
-                    type = type,
-                    notes = notes,
-                    onSuccess = { showBookAppointmentSheet = false }
-                )
+                if (currentEdit != null) {
+                    viewModel.rescheduleAppointment(
+                        existing = currentEdit,
+                        doctorName = doctor,
+                        specialty = specialty,
+                        clinicName = clinic,
+                        date = date,
+                        time = time,
+                        type = type,
+                        notes = notes,
+                        onSuccess = {
+                            showBookAppointmentSheet = false
+                            editingAppointment = null
+                        }
+                    )
+                } else {
+                    viewModel.bookAppointment(
+                        doctorName = doctor,
+                        specialty = specialty,
+                        clinicName = clinic,
+                        date = date,
+                        time = time,
+                        type = type,
+                        notes = notes,
+                        onSuccess = { showBookAppointmentSheet = false }
+                    )
+                }
             }
         )
     }
@@ -355,15 +517,19 @@ fun RecordsScreen(
 
 @Composable
 private fun DiagnosticsSnapshotPair(
-    latestMetric: HealthMetric?,
-    recentMetrics: List<HealthMetric>,
+    latestHrMetric: HealthMetric?,
+    allMetrics: List<HealthMetric>,
     onOpenEcg: () -> Unit
 ) {
     val colors = MedZTheme.colors
     val iconCircle = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White
+    val latestHr = latestHrMetric?.heartRate
+    val updatedLabel = remember(latestHrMetric) {
+        latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date) }?.takeIf { it.isNotBlank() }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Sky Blue Heartbeat Card (Reference 1 Right Screen)
+        // Sky Blue Heartbeat Card (strictly matching SharedHealthState)
         MedZCard(
             modifier = Modifier.fillMaxWidth(),
             containerColor = colors.bentoSky,
@@ -392,14 +558,23 @@ private fun DiagnosticsSnapshotPair(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Heartbeat",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkPrimary
-                        )
+                        Column {
+                            Text(
+                                text = "Heartbeat",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
+                            )
+                            if (updatedLabel != null) {
+                                Text(
+                                    text = "Updated $updatedLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkSecondary
+                                )
+                            }
+                        }
                     }
-                    if (latestMetric?.heartRate != null) {
+                    if (latestHr != null) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(MedZRadii.chip))
@@ -407,7 +582,7 @@ private fun DiagnosticsSnapshotPair(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "${latestMetric.heartRate} bpm",
+                                text = "$latestHr bpm",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
@@ -419,9 +594,9 @@ private fun DiagnosticsSnapshotPair(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(verticalAlignment = Alignment.Bottom) {
-                    if (latestMetric?.heartRate != null) {
+                    if (latestHr != null) {
                         AnimatedVitalNumber(
-                            targetValue = latestMetric.heartRate,
+                            targetValue = latestHr,
                             style = MaterialTheme.typography.displayMedium,
                             color = colors.inkPrimary
                         )
@@ -434,7 +609,7 @@ private fun DiagnosticsSnapshotPair(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "bpm",
+                        text = if (latestHr != null) "bpm" else "No data yet",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkSecondary,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -451,19 +626,20 @@ private fun DiagnosticsSnapshotPair(
                     baselineColor = colors.inkPrimary.copy(alpha = 0.28f),
                     cycles = 2.6f,
                     strokeWidth = 1.6.dp,
-                    showBaseline = true
+                    showBaseline = true,
+                    isFlatLine = latestHr == null
                 )
             }
         }
 
-        // Soft Mint Green R-R & Vitals Metric Strip Card (Reference 1 Right Screen)
-        val latestRr = ClinicalEvaluator.computeRrIntervalMs(latestMetric?.heartRate)
-        val recentRrSegments = remember(recentMetrics) {
-            val rrs = recentMetrics.mapNotNull { ClinicalEvaluator.computeRrIntervalMs(it.heartRate) }.take(4)
-            if (rrs.isEmpty()) {
-                listOf("BP" to false, "Glucose" to false, "Sleep" to false, "Steps" to false)
+        // Soft Mint Green R-R Interval Card (strictly consistent with latestHr; zero orphan numbers)
+        val latestRr = ClinicalEvaluator.computeRrIntervalMs(latestHr)
+        val recentRrSegments = remember(allMetrics, latestHr) {
+            if (latestHr == null) {
+                listOf("—" to false, "—" to false, "—" to false, "—" to false)
             } else {
-                rrs.mapIndexed { idx, ms -> "${ms} ms" to (idx == 0) }
+                val rrs = allMetrics.mapNotNull { ClinicalEvaluator.computeRrIntervalMs(it.heartRate) }.take(4)
+                rrs.mapIndexed { idx, ms -> "$ms ms" to (idx == 0) }
             }
         }
 
@@ -497,13 +673,15 @@ private fun DiagnosticsSnapshotPair(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "ms",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSecondary,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
+                            if (latestRr != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "ms",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary,
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
                         }
                         Text(
                             text = if (latestRr != null) "R-R interval from latest heart rate" else "Log heart rate in Health to calculate R-R interval",
@@ -523,6 +701,8 @@ private fun DiagnosticsSnapshotPair(
 private fun MintAppointmentCard(
     appointment: Appointment,
     onChatClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onAddToCalendarClick: () -> Unit,
     onCancelClick: () -> Unit
 ) {
     val colors = MedZTheme.colors
@@ -560,11 +740,27 @@ private fun MintAppointmentCard(
                     )
                 }
                 RoundIconButton(
+                    icon = Icons.Outlined.Event,
+                    contentDescription = "Add to calendar",
+                    onClick = onAddToCalendarClick,
+                    containerColor = buttonBg,
+                    size = 38.dp
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                RoundIconButton(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = "Reschedule appointment",
+                    onClick = onEditClick,
+                    containerColor = buttonBg,
+                    size = 38.dp
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                RoundIconButton(
                     icon = Icons.Outlined.ChatBubbleOutline,
                     contentDescription = "Ask Med Z",
                     onClick = onChatClick,
                     containerColor = buttonBg,
-                    size = 40.dp
+                    size = 38.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 RoundIconButton(
@@ -572,7 +768,7 @@ private fun MintAppointmentCard(
                     contentDescription = "Cancel appointment",
                     onClick = onCancelClick,
                     containerColor = buttonBg,
-                    size = 40.dp
+                    size = 38.dp
                 )
             }
 
@@ -609,7 +805,10 @@ private fun MintAppointmentCard(
 }
 
 @Composable
-private fun HealthRecordCard(record: HealthRecord) {
+private fun HealthRecordCard(
+    record: HealthRecord,
+    onShare: () -> Unit
+) {
     val colors = MedZTheme.colors
     val badgeBg = when (record.category.lowercase()) {
         "lab" -> colors.bentoSky
@@ -661,6 +860,12 @@ private fun HealthRecordCard(record: HealthRecord) {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                RoundIconButton(
+                    icon = Icons.Outlined.Share,
+                    contentDescription = "Share record",
+                    onClick = onShare,
+                    size = 38.dp
+                )
             }
             if (!record.keyFindings.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -700,7 +905,6 @@ private fun AddRecordBottomSheet(
     var notes by remember { mutableStateOf("") }
     var attachedUri by remember { mutableStateOf<Uri?>(null) }
 
-    // Zero-permission Android Photo Picker (Play Policy compliant)
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -729,7 +933,6 @@ private fun AddRecordBottomSheet(
                 color = colors.inkPrimary
             )
 
-            // Quick Scan & Photo Upload options
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onOpenScanner,
@@ -845,19 +1048,20 @@ private fun AddRecordBottomSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScheduleAppointmentBottomSheet(
+    existing: Appointment?,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String, String, String, String) -> Unit
 ) {
     val colors = MedZTheme.colors
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
-    var doctor by remember { mutableStateOf("") }
-    var specialty by remember { mutableStateOf("") }
-    var clinic by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(today) }
-    var time by remember { mutableStateOf("10:00 AM") }
-    var visitType by remember { mutableStateOf("in-person") }
-    var notes by remember { mutableStateOf("") }
+    var doctor by remember(existing) { mutableStateOf(existing?.doctorName ?: "") }
+    var specialty by remember(existing) { mutableStateOf(existing?.specialty ?: "") }
+    var clinic by remember(existing) { mutableStateOf(existing?.clinicName ?: "") }
+    var date by remember(existing) { mutableStateOf(existing?.date ?: today) }
+    var time by remember(existing) { mutableStateOf(existing?.time ?: "10:00 AM") }
+    var visitType by remember(existing) { mutableStateOf(existing?.type ?: "in-person") }
+    var notes by remember(existing) { mutableStateOf(existing?.notes ?: "") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -872,7 +1076,7 @@ private fun ScheduleAppointmentBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Schedule Visit",
+                text = if (existing != null) "Reschedule Visit" else "Schedule Visit",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary
@@ -945,7 +1149,15 @@ private fun ScheduleAppointmentBottomSheet(
 
             Button(
                 onClick = {
-                    onSave(doctor.trim(), specialty.trim(), clinic.trim(), date.trim().ifBlank { today }, time.trim().ifBlank { "10:00 AM" }, visitType, notes.trim())
+                    onSave(
+                        doctor.trim(),
+                        specialty.trim(),
+                        clinic.trim(),
+                        date.trim().ifBlank { today },
+                        time.trim().ifBlank { "10:00 AM" },
+                        visitType,
+                        notes.trim()
+                    )
                 },
                 enabled = doctor.isNotBlank() && !isSaving,
                 shape = RoundedCornerShape(MedZRadii.chip),
@@ -960,7 +1172,7 @@ private fun ScheduleAppointmentBottomSheet(
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.tabActiveIcon, strokeWidth = 2.dp)
                 } else {
-                    Text("Save Appointment", fontWeight = FontWeight.Bold)
+                    Text(if (existing != null) "Update Appointment" else "Save Appointment", fontWeight = FontWeight.Bold)
                 }
             }
         }

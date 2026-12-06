@@ -1,7 +1,6 @@
 package com.example.ui.screens.prescriptions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,14 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,19 +51,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Prescription
-import com.example.ui.theme.MedicalTeal
-import com.example.ui.theme.VioletContainer
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.PillChip
+import com.example.ui.theme.MedZRadii
+import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.PrescriptionViewModel
+import com.example.util.AllergyConflictChecker
+import com.example.util.AppPreferences
 
 @Composable
 fun PrescriptionHistoryScreen(
     viewModel: PrescriptionViewModel,
+    appPreferences: AppPreferences,
+    userAllergies: String? = null,
     onNavigateToScan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val prescriptions by viewModel.prescriptions.collectAsState()
+    val colors = MedZTheme.colors
     var selectedFilter by remember { mutableStateOf("All") }
+    var adherenceRefreshTick by remember { mutableIntStateOf(0) }
 
     val filteredList = when (selectedFilter) {
         "Active" -> prescriptions.filter { it.status == "active" }
@@ -75,7 +81,7 @@ fun PrescriptionHistoryScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
@@ -88,24 +94,27 @@ fun PrescriptionHistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Prescriptions History",
+                        text = "Medications & Rx",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = colors.inkPrimary
                     )
                     Text(
-                        text = "${prescriptions.size} prescriptions tracked in cloud",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (prescriptions.isEmpty()) "No prescriptions recorded yet" else "${prescriptions.size} prescriptions tracked",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
                     )
                 }
 
                 Button(
                     onClick = onNavigateToScan,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                    shape = RoundedCornerShape(MedZRadii.chip),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.tabActiveBg,
+                        contentColor = colors.tabActiveIcon
+                    ),
                     modifier = Modifier.testTag("scan_new_rx_button")
                 ) {
                     Icon(imageVector = Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -119,14 +128,10 @@ fun PrescriptionHistoryScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Active", "Completed").forEach { filter ->
-                    FilterChip(
+                    PillChip(
+                        label = filter,
                         selected = selectedFilter == filter,
-                        onClick = { selectedFilter = filter },
-                        label = { Text(filter) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = VioletContainer,
-                            selectedLabelColor = VioletPrimary
-                        )
+                        onClick = { selectedFilter = filter }
                     )
                 }
             }
@@ -134,43 +139,39 @@ fun PrescriptionHistoryScreen(
 
         if (filteredList.isEmpty()) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocalPharmacy,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "No prescriptions in this category",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Scan doctor slips to automatically keep your medication schedule up-to-date.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                    }
-                }
+                EmptyStateCard(
+                    title = "No prescriptions in this category",
+                    subtitle = "Scan doctor slips to track medications, log daily doses, and check for allergy conflicts.",
+                    actionLabel = "Scan Prescription",
+                    onActionClick = onNavigateToScan,
+                    showIllustration = false
+                )
             }
         } else {
-            items(filteredList) { prescription ->
+            items(filteredList, key = { it.id.ifBlank { it.hashCode() } }) { prescription ->
+                val todayStatus = remember(prescription.id, adherenceRefreshTick) {
+                    appPreferences.getTodayMedicationStatus(prescription.id)
+                }
+                val adherencePct = remember(prescription.id, adherenceRefreshTick) {
+                    appPreferences.getMedicationAdherencePercent(prescription.id)
+                }
+                val conflicts = remember(prescription.medicationsSummary, userAllergies) {
+                    AllergyConflictChecker.findConflicts(prescription.medicationsSummary.orEmpty(), userAllergies)
+                }
+
                 PrescriptionItemCard(
                     prescription = prescription,
+                    todayDoseStatus = todayStatus,
+                    adherencePercent = adherencePct,
+                    allergyConflicts = conflicts,
+                    onMarkTaken = {
+                        appPreferences.logMedicationDose(prescription.id, "taken")
+                        adherenceRefreshTick += 1
+                    },
+                    onMarkSkipped = {
+                        appPreferences.logMedicationDose(prescription.id, "skipped")
+                        adherenceRefreshTick += 1
+                    },
                     onToggleStatus = {
                         viewModel.togglePrescriptionStatus(prescription.id, prescription.status)
                     }
@@ -183,15 +184,20 @@ fun PrescriptionHistoryScreen(
 @Composable
 fun PrescriptionItemCard(
     prescription: Prescription,
+    todayDoseStatus: String?,
+    adherencePercent: Int?,
+    allergyConflicts: List<String>,
+    onMarkTaken: () -> Unit,
+    onMarkSkipped: () -> Unit,
     onToggleStatus: () -> Unit
 ) {
+    val colors = MedZTheme.colors
     val isActive = prescription.status == "active"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(MedZRadii.card),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurface)
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -199,18 +205,18 @@ fun PrescriptionItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(if (isActive) VioletPrimary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant),
+                            .background(if (isActive) colors.bentoMint else colors.iconButtonBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.LocalPharmacy,
                             contentDescription = null,
-                            tint = if (isActive) VioletPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = colors.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -219,27 +225,64 @@ fun PrescriptionItemCard(
                         Text(
                             text = prescription.doctorName,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
                         )
                         Text(
                             text = "Prescribed on ${prescription.date}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = colors.inkSecondary
                         )
                     }
                 }
 
+                Column(horizontalAlignment = Alignment.End) {
+                    Surface(
+                        shape = RoundedCornerShape(MedZRadii.chip),
+                        color = if (isActive) colors.statusGood.copy(alpha = 0.14f) else colors.iconButtonBg
+                    ) {
+                        Text(
+                            text = if (isActive) "Active" else "Completed",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isActive) colors.statusGood else colors.inkSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (adherencePercent != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Adherence $adherencePercent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (allergyConflicts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isActive) MedicalTeal.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.danger.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = if (isActive) "Active Course" else "Completed",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isActive) MedicalTeal else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = "Allergy conflict",
+                            tint = colors.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = allergyConflicts.first(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.danger,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
@@ -248,28 +291,30 @@ fun PrescriptionItemCard(
                 Text(
                     text = "Diagnosis: ${prescription.diagnosis}",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.inkPrimary
                 )
             }
 
             if (!prescription.medicationsSummary.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.iconButtonBg,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "Medication Schedule:",
+                            text = "Medication Schedule",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = VioletPrimary
+                            color = colors.accent
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = prescription.medicationsSummary,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkPrimary
                         )
                     }
                 }
@@ -280,15 +325,47 @@ fun PrescriptionItemCard(
                 Text(
                     text = prescription.notes,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.inkSecondary
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            // Daily Taken / Skipped Adherence Controls for Active Prescriptions
+            if (isActive && prescription.id.isNotBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onMarkTaken,
+                        shape = RoundedCornerShape(MedZRadii.chip),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (todayDoseStatus == "taken") colors.statusGood else colors.iconButtonBg,
+                            contentColor = if (todayDoseStatus == "taken") Color.White else colors.inkPrimary
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (todayDoseStatus == "taken") "Taken Today" else "Mark Taken")
+                    }
+                    OutlinedButton(
+                        onClick = onMarkSkipped,
+                        shape = RoundedCornerShape(MedZRadii.chip),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (todayDoseStatus == "skipped") "Skipped" else "Skip Dose")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedButton(
                 onClick = onToggleStatus,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(MedZRadii.chip),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(

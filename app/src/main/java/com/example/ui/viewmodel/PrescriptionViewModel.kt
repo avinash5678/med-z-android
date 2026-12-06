@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 data class PrescriptionScanState(
     val isAnalyzing: Boolean = false,
@@ -42,8 +46,8 @@ class PrescriptionViewModel(
     private fun observePrescriptions() {
         viewModelScope.launch {
             firestoreRepository.observePrescriptions(userId)
-                .catch { error ->
-                    Log.e(TAG, "Error fetching prescriptions", error)
+                .catch {
+                    Log.e(TAG, "Error fetching prescriptions")
                 }
                 .collect { list ->
                     _prescriptions.value = list
@@ -61,7 +65,7 @@ class PrescriptionViewModel(
                     analysisResult = result
                 )
             } catch (e: Exception) {
-                Log.e(TAG, "Image analysis error", e)
+                Log.e(TAG, "Image analysis error")
                 _scanState.value = PrescriptionScanState(
                     isAnalyzing = false,
                     errorMessage = e.localizedMessage ?: "AI could not parse the prescription image."
@@ -80,7 +84,7 @@ class PrescriptionViewModel(
                     analysisResult = result
                 )
             } catch (e: Exception) {
-                Log.e(TAG, "Text analysis error", e)
+                Log.e(TAG, "Text analysis error")
                 _scanState.value = PrescriptionScanState(
                     isAnalyzing = false,
                     errorMessage = e.localizedMessage ?: "Failed to analyze prescription text."
@@ -89,22 +93,31 @@ class PrescriptionViewModel(
         }
     }
 
-    fun saveAnalyzedPrescription(result: PrescriptionAnalysisResult, onSuccess: (String) -> Unit) {
+    /**
+     * Saves user-reviewed and user-edited prescription fields. Never auto-saves raw AI output.
+     */
+    fun saveEditedPrescription(
+        doctorName: String,
+        date: String,
+        diagnosis: String,
+        medicationsSummary: String,
+        notes: String,
+        onSuccess: (String) -> Unit
+    ) {
         viewModelScope.launch {
-            _scanState.value = _scanState.value.copy(isAnalyzing = true)
+            _scanState.value = _scanState.value.copy(isAnalyzing = true, errorMessage = null)
 
-            val summaryBuilder = StringBuilder()
-            result.medications.forEach { med ->
-                summaryBuilder.append("${med.name} ${med.dosage} (${med.frequency}, ${med.timing}) - ${med.duration}\n")
-            }
+            val todayUtc = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date())
 
             val prescription = Prescription(
                 userId = userId,
-                doctorName = result.doctorName.ifBlank { "Doctor" },
-                date = result.date.ifBlank { "2026-11-07" },
-                diagnosis = result.diagnosis,
-                notes = "${result.generalAdvice}\nFollow-up: ${result.followUp}".trim(),
-                medicationsSummary = summaryBuilder.toString().trim(),
+                doctorName = doctorName.trim().ifBlank { "Clinician" },
+                date = date.trim().ifBlank { todayUtc },
+                diagnosis = diagnosis.trim().ifBlank { null },
+                notes = notes.trim().ifBlank { null },
+                medicationsSummary = medicationsSummary.trim().ifBlank { null },
                 status = "active"
             )
 
@@ -130,7 +143,7 @@ class PrescriptionViewModel(
             try {
                 firestoreRepository.updatePrescriptionStatus(prescriptionId, newStatus)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to toggle status", e)
+                Log.e(TAG, "Failed to toggle prescription status")
             }
         }
     }

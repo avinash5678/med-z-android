@@ -57,7 +57,8 @@ fun EcgWaveformCanvas(
     cycles: Float = 2.6f,
     strokeWidth: Dp = 2.dp,
     showCursorDot: Boolean = false,
-    showBaseline: Boolean = false
+    showBaseline: Boolean = false,
+    isFlatLine: Boolean = false
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
@@ -82,6 +83,18 @@ fun EcgWaveformCanvas(
                 strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
             )
+        }
+
+        if (isFlatLine) {
+            drawLine(
+                color = lineColor.copy(alpha = 0.35f),
+                start = Offset(0f, midY),
+                end = Offset(w, midY),
+                strokeWidth = strokeWidth.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+            )
+            return@Canvas
         }
 
         val samples = 140

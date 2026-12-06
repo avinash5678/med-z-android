@@ -10,7 +10,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,16 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LocalPharmacy
-import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,21 +57,25 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.data.model.MedicationItem
-import com.example.ui.theme.MedicalTeal
-import com.example.ui.theme.VioletContainer
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.MedZRadii
+import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.PrescriptionViewModel
+import com.example.util.AllergyConflictChecker
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ScanPrescriptionScreen(
     viewModel: PrescriptionViewModel,
+    userAllergies: String? = null,
     onSavedSuccessfully: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.scanState.collectAsState()
+    val colors = MedZTheme.colors
     val context = LocalContext.current
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var prescriptionTextInput by remember { mutableStateOf("") }
@@ -98,7 +97,6 @@ fun ScanPrescriptionScreen(
                 selectedBitmap = bitmap
                 viewModel.analyzeImage(bitmap)
             } catch (e: Exception) {
-                // If bitmap decoding fails, user can paste text
                 showTextInput = true
             }
         }
@@ -107,7 +105,7 @@ fun ScanPrescriptionScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
@@ -119,12 +117,12 @@ fun ScanPrescriptionScreen(
                 text = "Prescription Scanner",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = colors.inkPrimary
             )
             Text(
-                text = "Upload or scan doctor prescriptions for automatic structured dosage & schedule extraction",
+                text = "Scan or paste a prescription to extract a draft — review and edit every dosage before saving.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.inkSecondary
             )
         }
 
@@ -133,21 +131,20 @@ fun ScanPrescriptionScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(MedZRadii.card))
                     .clickable {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     }
                     .testTag("prescription_upload_card"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                shape = RoundedCornerShape(MedZRadii.card),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(26.dp),
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (selectedBitmap != null) {
@@ -157,43 +154,42 @@ fun ScanPrescriptionScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(180.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(16.dp))
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Tap to choose different photo",
                             style = MaterialTheme.typography.labelMedium,
-                            color = VioletPrimary
+                            color = colors.accent
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(64.dp)
                                 .clip(CircleShape)
-                                .background(VioletContainer),
+                                .background(colors.bentoMint),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AddPhotoAlternate,
                                 contentDescription = "Add Photo",
-                                tint = VioletPrimary,
-                                modifier = Modifier.size(32.dp)
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(30.dp)
                             )
                         }
-
                         Spacer(modifier = Modifier.height(14.dp))
-
                         Text(
                             text = "Select Prescription Photo",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Supports clinic slips, hospital discharge rx, and doctor notes",
+                            text = "Supports clinic slips, hospital discharge notes, and pharmacy labels",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            color = colors.inkSecondary,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -210,11 +206,11 @@ fun ScanPrescriptionScreen(
                 Text(
                     text = "Or analyze via text / clinical note",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.inkSecondary
                 )
                 OutlinedButton(
                     onClick = { showTextInput = !showTextInput },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(MedZRadii.chip)
                 ) {
                     Text(if (showTextInput) "Hide text input" else "Enter text")
                 }
@@ -226,7 +222,7 @@ fun ScanPrescriptionScreen(
                     value = prescriptionTextInput,
                     onValueChange = { prescriptionTextInput = it },
                     placeholder = {
-                        Text("Paste medication instructions, dosages, frequency, and duration from your prescription...")
+                        Text("Paste medication instructions, dosages, frequency, and duration...")
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,13 +238,16 @@ fun ScanPrescriptionScreen(
                         }
                     },
                     enabled = prescriptionTextInput.isNotBlank() && !state.isAnalyzing,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                    shape = RoundedCornerShape(MedZRadii.chip),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.tabActiveBg,
+                        contentColor = colors.tabActiveIcon
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Analyze with Med Z AI")
+                    Text("Extract Draft with Med Z AI")
                 }
             }
         }
@@ -258,29 +257,30 @@ fun ScanPrescriptionScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(MedZRadii.tile),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface)
                 ) {
                     Row(
                         modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircularProgressIndicator(
-                            color = VioletPrimary,
+                            color = colors.accent,
                             modifier = Modifier.size(28.dp),
                             strokeWidth = 3.dp
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column {
                             Text(
-                                text = "Med Z AI is parsing prescription...",
+                                text = "Parsing prescription draft...",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
                             )
                             Text(
-                                text = "Extracting drug names, dosages, timings, and clinical precautions",
+                                text = "You will review and edit every field before anything is saved",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colors.inkSecondary
                             )
                         }
                     }
@@ -293,7 +293,7 @@ fun ScanPrescriptionScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.errorContainer
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -309,115 +309,191 @@ fun ScanPrescriptionScreen(
             }
         }
 
-        // Parsed Results
+        // Editable Review Screen (never auto-saves AI output!)
         val result = state.analysisResult
         if (result != null) {
             item {
+                val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+                val initialMeds = remember(result) {
+                    result.medications.joinToString("\n") { med ->
+                        "${med.name} ${med.dosage} (${med.frequency}, ${med.timing}) - ${med.duration}".trim()
+                    }
+                }
+                val initialNotes = remember(result) {
+                    buildString {
+                        if (result.generalAdvice.isNotBlank()) append(result.generalAdvice.trim())
+                        if (result.followUp.isNotBlank()) {
+                            if (isNotEmpty()) append("\n")
+                            append("Follow-up: ${result.followUp.trim()}")
+                        }
+                    }
+                }
+
+                var doctorEdit by remember(result) { mutableStateOf(result.doctorName) }
+                var dateEdit by remember(result) { mutableStateOf(result.date.ifBlank { today }) }
+                var diagnosisEdit by remember(result) { mutableStateOf(result.diagnosis) }
+                var medsEdit by remember(result) { mutableStateOf(initialMeds) }
+                var notesEdit by remember(result) { mutableStateOf(initialNotes) }
+
+                val allergyConflicts = remember(medsEdit, userAllergies) {
+                    AllergyConflictChecker.findConflicts(medsEdit, userAllergies)
+                }
+
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("prescription_editable_review_card"),
+                    shape = RoundedCornerShape(MedZRadii.card),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Extracted Prescription Details",
+                                text = "Review & Edit Before Saving",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
                             )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MedicalTeal.copy(alpha = 0.12f)
+                        }
+
+                        // Honest AI Confidence / Human Verification Notice
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.bentoButter,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Verify AI draft",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "AI Verified",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    text = "AI-extracted draft — verify every drug name, strength, and schedule against your physical prescription.",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MedicalTeal,
-                                    fontWeight = FontWeight.Bold
+                                    color = colors.inkPrimary
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = "Prescribing Doctor: ${result.doctorName}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Diagnosis: ${result.diagnosis}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Date: ${result.date}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text(
-                            text = "Medications Prescribed (${result.medications.size}):",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        result.medications.forEach { med ->
-                            MedicationDetailTile(med = med)
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-
-                        if (result.generalAdvice.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                        // Real Allergy Conflict Check against User's Profile Allergies
+                        if (allergyConflicts.isNotEmpty()) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = VioletContainer.copy(alpha = 0.5f),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.danger.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_allergy_conflict_banner")
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "General Precautions & Advice:",
+                                        text = "Allergy Conflict Warning",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = VioletPrimary
+                                        color = colors.danger
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
+                                    allergyConflicts.forEach { warning ->
+                                        Text(
+                                            text = "• $warning",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.inkPrimary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = result.generalAdvice,
-                                        style = MaterialTheme.typography.bodySmall
+                                        text = "Confirm with your pharmacist or doctor before taking this medication.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.danger
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        OutlinedTextField(
+                            value = doctorEdit,
+                            onValueChange = { doctorEdit = it },
+                            label = { Text("Prescribing Clinician") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = dateEdit,
+                                onValueChange = { dateEdit = it },
+                                label = { Text("Date") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = diagnosisEdit,
+                                onValueChange = { diagnosisEdit = it },
+                                label = { Text("Diagnosis") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = medsEdit,
+                            onValueChange = { medsEdit = it },
+                            label = { Text("Medications & Dosages *") },
+                            minLines = 3,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = notesEdit,
+                            onValueChange = { notesEdit = it },
+                            label = { Text("Precautions & Follow-up") },
+                            minLines = 2,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         Button(
                             onClick = {
-                                viewModel.saveAnalyzedPrescription(result) {
+                                viewModel.saveEditedPrescription(
+                                    doctorName = doctorEdit,
+                                    date = dateEdit,
+                                    diagnosis = diagnosisEdit,
+                                    medicationsSummary = medsEdit,
+                                    notes = notesEdit
+                                ) {
                                     onSavedSuccessfully()
                                 }
                             },
+                            enabled = medsEdit.isNotBlank() && !state.isAnalyzing,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(54.dp)
                                 .testTag("save_prescription_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary)
+                            shape = RoundedCornerShape(MedZRadii.chip),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.tabActiveBg,
+                                contentColor = colors.tabActiveIcon
+                            )
                         ) {
                             Icon(imageVector = Icons.Default.Check, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Save to Cloud Records", fontWeight = FontWeight.Bold)
+                            Text("Confirm & Save Prescription", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -426,54 +502,6 @@ fun ScanPrescriptionScreen(
 
         item {
             Spacer(modifier = Modifier.height(40.dp))
-        }
-    }
-}
-
-@Composable
-fun MedicationDetailTile(med: MedicationItem) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = med.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = VioletContainer
-                ) {
-                    Text(
-                        text = med.dosage,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VioletPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${med.frequency} • ${med.timing} • For ${med.duration}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (med.instructions.isNotBlank()) {
-                Text(
-                    text = "Note: ${med.instructions}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFD97706)
-                )
-            }
         }
     }
 }

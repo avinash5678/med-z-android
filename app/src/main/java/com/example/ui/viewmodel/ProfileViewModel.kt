@@ -5,72 +5,36 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.UserProfile
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.FirestoreRepository
-import kotlinx.coroutines.Job
+import com.example.data.repository.HealthStore
+import com.example.data.repository.SharedHealthState
+import com.example.util.AppPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
-data class ProfileState(
-    val userProfile: UserProfile? = null,
-    val photoUrl: String? = null,
-    val isLoading: Boolean = false,
+data class ProfileUiControls(
     val isSaving: Boolean = false,
+    val isDeletingAccount: Boolean = false,
     val saveSuccess: Boolean = false,
-    val errorMessage: String? = null
+    val actionError: String? = null
 )
 
 class ProfileViewModel(
     private val userId: String,
     private val firestoreRepository: FirestoreRepository,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val healthStore: HealthStore,
+    private val appPreferences: AppPreferences
 ) : ViewModel() {
 
-    private var observeJob: Job? = null
+    val sharedState: StateFlow<SharedHealthState> = healthStore.state
 
-    private val _uiState = MutableStateFlow(
-        ProfileState(
-            photoUrl = authRepository.currentUser?.photoUrl?.toString(),
-            isLoading = true
-        )
-    )
-    val uiState: StateFlow<ProfileState> = _uiState.asStateFlow()
-
-    init {
-        observeProfile()
-    }
-
-    private fun observeProfile() {
-        observeJob?.cancel()
-        observeJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isLoading = true,
-                errorMessage = null,
-                photoUrl = authRepository.currentUser?.photoUrl?.toString()
-            )
-            firestoreRepository.observeUserProfile(userId)
-                .catch { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        errorMessage = error.localizedMessage ?: "Failed to load profile."
-                    )
-                }
-                .collect { profile ->
-                    _uiState.value = _uiState.value.copy(
-                        userProfile = profile ?: UserProfile(
-                            userId = userId,
-                            fullName = authRepository.currentUser?.displayName ?: "Med Z Member",
-                            email = authRepository.currentUser?.email
-                        ),
-                        isLoading = false
-                    )
-                }
-        }
-    }
+    private val _controls = MutableStateFlow(ProfileUiControls())
+    val controls: StateFlow<ProfileUiControls> = _controls.asStateFlow()
 
     fun refresh() {
-        observeProfile()
+        healthStore.refresh()
     }
 
     fun updateProfile(
@@ -84,7 +48,8 @@ class ProfileViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
+            _controls.value = _controls.value.copy(isSaving = true, actionError = null)
+            val existing = sharedState.value.userProfile
             val updated = UserProfile(
                 userId = userId,
                 fullName = fullName.trim().ifBlank { authRepository.currentUser?.displayName ?: "Med Z Member" },
@@ -95,24 +60,45 @@ class ProfileViewModel(
                 bloodGroup = bloodGroup.trim().ifBlank { null },
                 allergies = allergies.trim().ifBlank { null },
                 emergencyContact = emergencyContact.trim().ifBlank { null },
-                createdAt = _uiState.value.userProfile?.createdAt
+                createdAt = existing?.createdAt
             )
 
             try {
                 firestoreRepository.saveUserProfile(updated)
-                _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
+                _controls.value = _controls.value.copy(isSaving = false, saveSuccess = true)
                 onSuccess()
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
+                _controls.value = _controls.value.copy(
                     isSaving = false,
-                    errorMessage = e.localizedMessage ?: "Failed to update profile."
+                    actionError = e.localizedMessage ?: "Failed to update profile."
+                )
+            }
+        }
+    }
+
+    fun buildExportJson(): String = sharedState.value.toExportJson()
+
+    fun deleteAccountAndAllData(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            _controls.value = _controls.value.copy(isDeletingAccount = true, actionError = null)
+            try {
+                firestoreRepository.deleteAllUserData()
+                appPreferences.clearAllLocalData()
+                authRepository.signOut(viewModelScope) {
+                    _controls.value = _controls.value.copy(isDeletingAccount = false)
+                    onComplete()
+                }
+            } catch (e: Exception) {
+                _controls.value = _controls.value.copy(
+                    isDeletingAccount = false,
+                    actionError = e.localizedMessage ?: "Could not delete account data. Please try again."
                 )
             }
         }
     }
 
     fun clearStatus() {
-        _uiState.value = _uiState.value.copy(errorMessage = null, saveSuccess = false)
+        _controls.value = _controls.value.copy(actionError = null, saveSuccess = false)
     }
 
     fun signOut(onComplete: () -> Unit) {

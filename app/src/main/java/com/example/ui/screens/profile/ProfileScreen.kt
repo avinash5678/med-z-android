@@ -1,6 +1,9 @@
 package com.example.ui.screens.profile
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +29,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Bloodtype
 import androidx.compose.material.icons.outlined.ContactEmergency
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,7 +73,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.model.UserProfile
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
@@ -74,28 +88,42 @@ import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.viewmodel.ProfileViewModel
+import com.example.util.AppPreferences
+import com.example.util.GlucoseUnit
+import com.example.util.WeightUnit
+import com.example.util.getAppCheckDebugToken
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
+    appPreferences: AppPreferences,
     visualTheme: MedZVisualTheme,
     darkMode: MedZDarkMode,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
     onSelectDarkMode: (MedZDarkMode) -> Unit,
+    onScreenshotProtectionChanged: (Boolean) -> Unit,
+    onCallEmergency: (String) -> Unit,
     onOpenEcgRecording: () -> Unit,
     onSignOutComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.sharedState.collectAsState()
+    val controls by viewModel.controls.collectAsState()
+    val settings by appPreferences.state.collectAsState()
     val colors = MedZTheme.colors
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("medz_notification_prefs", Context.MODE_PRIVATE) }
+    val notifPrefs = remember { context.getSharedPreferences("medz_notification_prefs", Context.MODE_PRIVATE) }
 
-    var medRemindersEnabled by remember { mutableStateOf(prefs.getBoolean("med_reminders", true)) }
-    var vitalsRemindersEnabled by remember { mutableStateOf(prefs.getBoolean("vitals_reminders", true)) }
+    var medRemindersEnabled by remember { mutableStateOf(notifPrefs.getBoolean("med_reminders", true)) }
+    var vitalsRemindersEnabled by remember { mutableStateOf(notifPrefs.getBoolean("vitals_reminders", true)) }
     var showEditSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteConfirmInput by remember { mutableStateOf("") }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var newPinText by remember { mutableStateOf("") }
+    var showPrivacySheet by remember { mutableStateOf(false) }
 
     val profile = state.userProfile
 
@@ -134,11 +162,15 @@ fun ProfileScreen(
                 }
             }
 
-            if (state.errorMessage != null) {
+            val err = controls.actionError ?: state.errorMessage
+            if (err != null) {
                 item {
                     ErrorRetryCard(
-                        message = state.errorMessage ?: "Could not load profile.",
-                        onRetry = { viewModel.refresh() }
+                        message = err,
+                        onRetry = {
+                            viewModel.clearStatus()
+                            viewModel.refresh()
+                        }
                     )
                 }
             }
@@ -157,22 +189,23 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         UserAvatar(
-                            photoUrl = state.photoUrl,
-                            displayName = profile?.fullName ?: "Med Z",
+                            photoUrl = state.authPhotoUrl,
+                            displayName = state.fullDisplayName,
                             size = 64.dp
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = profile?.fullName?.takeIf { it.isNotBlank() } ?: "Med Z Member",
+                                text = state.fullDisplayName,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
-                            if (!profile?.email.isNullOrBlank()) {
+                            val email = profile?.email ?: state.authEmail
+                            if (!email.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = profile?.email.orEmpty(),
+                                    text = email,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSecondary
                                 )
@@ -189,7 +222,7 @@ fun ProfileScreen(
                 }
             }
 
-            // 3. Heart Measurement Feature Shortcut (ECG Recording Screen)
+            // 3. Heart Measurement Feature Shortcut (Pulse Timer)
             item {
                 MedZCard(
                     modifier = Modifier
@@ -214,7 +247,7 @@ fun ProfileScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.FavoriteBorder,
-                                contentDescription = "ECG Recording",
+                                contentDescription = "Pulse Timer",
                                 tint = colors.accent,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -222,29 +255,29 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ECG Recording",
+                                text = "Pulse Cadence Timer",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
                             Text(
-                                text = "30-second live pulse waveform & R-R timer",
+                                text = "30-second manual tap counter • Not a medical device",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary
                             )
                         }
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Launch ECG Recording",
+                            contentDescription = "Launch Pulse Timer",
                             tint = colors.inkPrimary
                         )
                     }
                 }
             }
 
-            // 4. Appearance & Theme Toggle (Pastel vs Minimal Orange + Auto/Light/Dark)
+            // 4. Appearance & Units
             item {
-                SectionLabel("Appearance")
+                SectionLabel("Appearance & Units")
                 Spacer(modifier = Modifier.height(8.dp))
                 MedZCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -295,6 +328,35 @@ fun ProfileScreen(
                                 }
                             )
                         }
+                        HorizontalDivider(color = colors.divider)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Weight", style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+                                MedZSegmentedControl(
+                                    options = listOf("kg", "lb"),
+                                    selectedIndex = if (settings.weightUnit == WeightUnit.KG) 0 else 1,
+                                    onSelect = { idx ->
+                                        appPreferences.setWeightUnit(if (idx == 0) WeightUnit.KG else WeightUnit.LB)
+                                    }
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Glucose", style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+                                MedZSegmentedControl(
+                                    options = listOf("mg/dL", "mmol/L"),
+                                    selectedIndex = if (settings.glucoseUnit == GlucoseUnit.MG_DL) 0 else 1,
+                                    onSelect = { idx ->
+                                        appPreferences.setGlucoseUnit(if (idx == 0) GlucoseUnit.MG_DL else GlucoseUnit.MMOL_L)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -328,13 +390,13 @@ fun ProfileScreen(
                         GroupedProfileRow(
                             icon = Icons.Outlined.HealthAndSafety,
                             label = "Allergies",
-                            value = profile?.allergies?.takeIf { it.isNotBlank() } ?: "None recorded"
+                            value = profile?.allergies?.takeIf { it.isNotBlank() } ?: "Not set"
                         )
                     }
                 }
             }
 
-            // 6. Emergency Contact (Real data OR thoughtful empty state — NO Jane Doe)
+            // 6. Emergency Contact (1-Tap Dial & Share Emergency Info)
             item {
                 SectionLabel("Emergency Contact")
                 Spacer(modifier = Modifier.height(8.dp))
@@ -342,30 +404,85 @@ fun ProfileScreen(
                 if (emergency == null) {
                     EmptyStateCard(
                         title = "No emergency contact set",
-                        subtitle = "Add a trusted family member or clinician number for quick access.",
+                        subtitle = "Add a trusted family member or clinician number for 1-tap calling.",
                         actionLabel = "Add Contact",
                         onActionClick = { showEditSheet = true },
                         showIllustration = false
                     )
                 } else {
+                    val dialNumber = emergency.filter { it.isDigit() || it == '+' }.takeIf { it.count(Char::isDigit) >= 7 }
+                    val buttonBg = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White
                     MedZCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = colors.bentoButter,
                         cornerRadius = MedZRadii.card,
                         onClick = { showEditSheet = true }
                     ) {
-                        GroupedProfileRow(
-                            icon = Icons.Outlined.ContactEmergency,
-                            label = "Primary Contact",
-                            value = emergency
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContactEmergency,
+                                contentDescription = null,
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Primary Contact",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary
+                                )
+                                Text(
+                                    text = emergency,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                            }
+                            if (dialNumber != null) {
+                                RoundIconButton(
+                                    icon = Icons.Outlined.Phone,
+                                    contentDescription = "Call emergency contact",
+                                    onClick = { onCallEmergency(dialNumber) },
+                                    containerColor = buttonBg,
+                                    size = 40.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            RoundIconButton(
+                                icon = Icons.Outlined.Share,
+                                contentDescription = "Share emergency card",
+                                onClick = {
+                                    val cardText = buildString {
+                                        appendLine("Med Z Emergency Medical ID")
+                                        appendLine("Name: ${state.fullDisplayName}")
+                                        appendLine("Blood Group: ${profile.bloodGroup ?: "Not set"}")
+                                        appendLine("Allergies: ${profile.allergies ?: "None recorded"}")
+                                        appendLine("Emergency Contact: $emergency")
+                                    }
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Emergency Medical ID")
+                                        putExtra(Intent.EXTRA_TEXT, cardText)
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(send, "Share Emergency Info")) }
+                                },
+                                containerColor = buttonBg,
+                                size = 40.dp
+                            )
+                        }
                     }
                 }
             }
 
-            // 7. Notifications & Privacy / Security
+            // 7. Privacy, Security & Data Controls
             item {
-                SectionLabel("Preferences & Security")
+                SectionLabel("Privacy, Security & Data")
                 Spacer(modifier = Modifier.height(8.dp))
                 MedZCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -373,36 +490,118 @@ fun ProfileScreen(
                     cornerRadius = MedZRadii.card
                 ) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        // 4-Digit PIN App Lock
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (settings.hasAppPin) {
+                                        appPreferences.clearAppPin()
+                                    } else {
+                                        newPinText = ""
+                                        showPinDialog = true
+                                    }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 12.dp)
+                                .testTag("profile_pin_lock_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("4-Digit PIN App Lock", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text(
+                                    text = if (settings.hasAppPin) "Enabled — tap to remove PIN" else "Protect records with a local PIN",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary
+                                )
+                            }
+                            Switch(
+                                checked = settings.hasAppPin,
+                                onCheckedChange = { enable ->
+                                    if (enable) {
+                                        newPinText = ""
+                                        showPinDialog = true
+                                    } else {
+                                        appPreferences.clearAppPin()
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                            )
+                        }
+
+                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
+
+                        // Screenshot Protection (FLAG_SECURE)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                                .testTag("profile_screenshot_protection_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.ScreenLockPortrait, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Screenshot Protection", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text("Block screen capture & app switcher preview", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                            }
+                            Switch(
+                                checked = settings.screenshotProtection,
+                                onCheckedChange = { enabled ->
+                                    appPreferences.setScreenshotProtection(enabled)
+                                    onScreenshotProtectionChanged(enabled)
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                            )
+                        }
+
+                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
+
+                        // Opt-In Share Vitals with AI
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = null,
-                                tint = colors.inkPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Outlined.Security, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Medication Reminders",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.inkPrimary
-                                )
-                                Text(
-                                    text = "Active prescription alerts",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkSecondary
-                                )
+                                Text("Share Vitals with Ask Med Z", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text("Opt-in to include latest vitals & allergies in AI chat", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
                             }
                             Switch(
-                                checked = medRemindersEnabled,
+                                checked = settings.aiShareHealthContext,
+                                onCheckedChange = { appPreferences.setAiShareHealthContext(it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                            )
+                        }
+
+                        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
+
+                        // Reminders toggles
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Notifications, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Medication & Vitals Reminders", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text("Keep schedules and weekly trends current", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                            }
+                            Switch(
+                                checked = medRemindersEnabled && vitalsRemindersEnabled,
                                 onCheckedChange = {
                                     medRemindersEnabled = it
-                                    prefs.edit().putBoolean("med_reminders", it).apply()
+                                    vitalsRemindersEnabled = it
+                                    notifPrefs.edit()
+                                        .putBoolean("med_reminders", it)
+                                        .putBoolean("vitals_reminders", it)
+                                        .apply()
                                 },
                                 colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
                             )
@@ -410,82 +609,167 @@ fun ProfileScreen(
 
                         HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
 
+                        // Export All Health Data (JSON)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                                .clickable {
+                                    val json = viewModel.buildExportJson()
+                                    val exportIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Med Z Health Data Export")
+                                        putExtra(Intent.EXTRA_TEXT, json)
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(exportIntent, "Export Health Data (JSON)")) }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                                .testTag("profile_export_data_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = null,
-                                tint = colors.inkPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Outlined.Download, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Daily Vitals Check-in",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.inkPrimary
-                                )
-                                Text(
-                                    text = "Keep weekly trends up to date",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkSecondary
-                                )
+                                Text("Export Health Data (JSON)", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text("Download or share a portable copy of your records", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
                             }
-                            Switch(
-                                checked = vitalsRemindersEnabled,
-                                onCheckedChange = {
-                                    vitalsRemindersEnabled = it
-                                    prefs.edit().putBoolean("vitals_reminders", it).apply()
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
-                            )
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.inkMuted)
                         }
 
                         HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
 
-                        GroupedProfileRow(
-                            icon = Icons.Outlined.Security,
-                            label = "Privacy & Security",
-                            value = "Google Sign-In • Private Cloud Vault"
-                        )
+                        // Privacy Policy & Medical Disclaimer
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPrivacySheet = true }
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Policy, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Privacy Policy & Medical Disclaimer", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                Text("How your health records are protected", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.inkMuted)
+                        }
+
+                        // Debug-only App Check Token Copy Row (preserved for Firebase Console registration)
+                        if (BuildConfig.DEBUG) {
+                            val debugToken = remember { getAppCheckDebugToken(context) }
+                            var copiedToken by remember { mutableStateOf(false) }
+                            if (!debugToken.isNullOrBlank()) {
+                                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugToken))
+                                            copiedToken = true
+                                        }
+                                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                                        .testTag("copy_app_check_debug_token"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (copiedToken) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = "Copy App Check Debug Token",
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (copiedToken) "Debug Token Copied" else "App Check Debug Token (Tap to Copy)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.accent,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = debugToken,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.inkPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // 8. Red Sign Out Row
+            // 8. Sign Out & Play-Compliant Delete Account
             item {
-                MedZCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sign_out_button"),
-                    containerColor = colors.cardSurface,
-                    cornerRadius = MedZRadii.card,
-                    onClick = { showSignOutDialog = true }
-                ) {
-                    Row(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MedZCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                            .testTag("sign_out_button"),
+                        containerColor = colors.cardSurface,
+                        cornerRadius = MedZRadii.card,
+                        onClick = { showSignOutDialog = true }
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Logout,
-                            contentDescription = "Sign Out",
-                            tint = colors.danger,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Sign Out",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.danger
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Logout,
+                                contentDescription = "Sign Out",
+                                tint = colors.danger,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Sign Out",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.danger
+                            )
+                        }
+                    }
+
+                    MedZCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("delete_account_button"),
+                        containerColor = colors.danger.copy(alpha = if (colors.isDark) 0.16f else 0.08f),
+                        cornerRadius = MedZRadii.card,
+                        onClick = {
+                            deleteConfirmInput = ""
+                            showDeleteAccountDialog = true
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            if (controls.isDeletingAccount) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = colors.danger, strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteForever,
+                                    contentDescription = "Delete Account & All Data",
+                                    tint = colors.danger,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Delete Account & All Data",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.danger
+                            )
+                        }
                     }
                 }
             }
@@ -495,7 +779,7 @@ fun ProfileScreen(
     if (showEditSheet) {
         EditProfileBottomSheet(
             profile = profile,
-            isSaving = state.isSaving,
+            isSaving = controls.isSaving,
             onDismiss = { showEditSheet = false },
             onSave = { name, phone, age, gender, bloodGroup, allergies, emergency ->
                 viewModel.updateProfile(
@@ -510,6 +794,78 @@ fun ProfileScreen(
                 )
             }
         )
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text("Set 4-Digit App PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("You'll be asked for this PIN each time you launch Med Z.")
+                    OutlinedTextField(
+                        value = newPinText,
+                        onValueChange = { newPinText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("4-Digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newPinText.length == 4,
+                    onClick = {
+                        appPreferences.setAppPin(newPinText)
+                        showPinDialog = false
+                    }
+                ) {
+                    Text("Save PIN", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showPrivacySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            containerColor = colors.cardSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Privacy Policy & Medical Disclaimer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                Text(
+                    text = "• Private Cloud Vault: Your profile, vitals, prescriptions, appointments, and records are scoped exclusively to your signed-in Google UID with server-side Firestore owner rules.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+                Text(
+                    text = "• AI Privacy: Health context is NEVER sent to Ask Med Z unless you explicitly enable 'Share Vitals with Ask Med Z'.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+                Text(
+                    text = "• Medical Disclaimer: Med Z is an informational wellness organizer—not a medical device, diagnostic tool, or substitute for licensed clinical care. Always call 911/112 in an emergency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+                Text(
+                    text = "• Data Control: You can export all your records in JSON or permanently delete your account and all cloud data at any time from Profile.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+            }
+        }
     }
 
     if (showSignOutDialog) {
@@ -529,6 +885,41 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSignOutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = { Text("Delete Account & All Data?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This permanently erases your Medical ID, vitals, prescriptions, appointments, clinical documents, and chat history. Type DELETE to confirm.")
+                    OutlinedTextField(
+                        value = deleteConfirmInput,
+                        onValueChange = { deleteConfirmInput = it },
+                        placeholder = { Text("Type DELETE") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = deleteConfirmInput.trim().equals("DELETE", ignoreCase = true) && !controls.isDeletingAccount,
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        viewModel.deleteAccountAndAllData(onSignOutComplete)
+                    }
+                ) {
+                    Text("Delete Permanently", color = colors.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
                     Text("Cancel")
                 }
             }

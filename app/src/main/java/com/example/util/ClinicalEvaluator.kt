@@ -1,7 +1,11 @@
 package com.example.util
 
 import com.example.data.model.HealthMetric
+import com.google.firebase.Timestamp
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -20,19 +24,20 @@ data class VitalAssessment(
 
 object ClinicalEvaluator {
 
-    fun evaluateHeartRate(bpm: Int?): VitalAssessment {
-        if (bpm == null) return VitalAssessment("Not logged", ClinicalSeverity.NEUTRAL)
+    fun evaluateHeartRate(bpm: Int?, age: Int? = null): VitalAssessment {
+        if (bpm == null) return VitalAssessment("No data", ClinicalSeverity.NEUTRAL)
+        val normalRange = ClinicalReferenceConfig.restingHeartRateNormalRange(age)
         return when {
             bpm < 50 -> VitalAssessment("Low", ClinicalSeverity.CAUTION)
-            bpm in 50..59 -> VitalAssessment("Athletic", ClinicalSeverity.GOOD)
-            bpm in 60..100 -> VitalAssessment("Optimal", ClinicalSeverity.GOOD)
-            bpm in 101..115 -> VitalAssessment("Elevated", ClinicalSeverity.CAUTION)
+            bpm < normalRange.first -> VitalAssessment("Low Resting", ClinicalSeverity.GOOD)
+            bpm in normalRange -> VitalAssessment("Optimal", ClinicalSeverity.GOOD)
+            bpm <= normalRange.last + 15 -> VitalAssessment("Elevated", ClinicalSeverity.CAUTION)
             else -> VitalAssessment("High", ClinicalSeverity.ALERT)
         }
     }
 
     fun evaluateBloodPressure(sys: Int?, dia: Int?): VitalAssessment {
-        if (sys == null || dia == null) return VitalAssessment("Not logged", ClinicalSeverity.NEUTRAL)
+        if (sys == null || dia == null) return VitalAssessment("No data", ClinicalSeverity.NEUTRAL)
         return when {
             sys < 90 || dia < 60 -> VitalAssessment("Low", ClinicalSeverity.CAUTION)
             sys < 120 && dia < 80 -> VitalAssessment("Optimal", ClinicalSeverity.GOOD)
@@ -42,18 +47,12 @@ object ClinicalEvaluator {
         }
     }
 
-    fun evaluateBloodSugar(mgDl: Int?): VitalAssessment {
-        if (mgDl == null) return VitalAssessment("Not logged", ClinicalSeverity.NEUTRAL)
-        return when {
-            mgDl < 70 -> VitalAssessment("Low", ClinicalSeverity.ALERT)
-            mgDl in 70..99 -> VitalAssessment("Normal", ClinicalSeverity.GOOD)
-            mgDl in 100..125 -> VitalAssessment("Borderline", ClinicalSeverity.CAUTION)
-            else -> VitalAssessment("High", ClinicalSeverity.ALERT)
-        }
+    fun evaluateBloodSugar(mgDl: Int?, isPostMeal: Boolean = false): VitalAssessment {
+        return ClinicalReferenceConfig.evaluateGlucose(mgDl, isPostMeal)
     }
 
     fun evaluateSleep(hours: Double?): VitalAssessment {
-        if (hours == null) return VitalAssessment("Not logged", ClinicalSeverity.NEUTRAL)
+        if (hours == null) return VitalAssessment("No data", ClinicalSeverity.NEUTRAL)
         return when {
             hours < 6.0 -> VitalAssessment("Short", ClinicalSeverity.CAUTION)
             hours < 7.0 -> VitalAssessment("Fair", ClinicalSeverity.CAUTION)
@@ -63,7 +62,7 @@ object ClinicalEvaluator {
     }
 
     fun evaluateSteps(steps: Int?): VitalAssessment {
-        if (steps == null) return VitalAssessment("Not logged", ClinicalSeverity.NEUTRAL)
+        if (steps == null) return VitalAssessment("No data", ClinicalSeverity.NEUTRAL)
         return when {
             steps >= 8000 -> VitalAssessment("Goal Met", ClinicalSeverity.GOOD)
             steps >= 4000 -> VitalAssessment("Active", ClinicalSeverity.GOOD)
@@ -77,12 +76,13 @@ object ClinicalEvaluator {
     }
 
     /**
-     * Computes real R-R interval variability (SDNN in ms) across the user's logged heart-rate readings.
-     * Returns null when fewer than 2 heart-rate readings exist (never fabricates values).
+     * Computes real R-R interval variability (SDNN in ms) strictly when at least
+     * ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS (3) real HR readings exist.
+     * Never fabricates or extrapolates HRV from fewer than 3 readings.
      */
     fun computeHrvSdnnMs(metrics: List<HealthMetric>): Int? {
         val rrValues = metrics.mapNotNull { computeRrIntervalMs(it.heartRate)?.toDouble() }
-        if (rrValues.size < 2) return null
+        if (rrValues.size < ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS) return null
         val mean = rrValues.average()
         val variance = rrValues.sumOf { (it - mean) * (it - mean) } / rrValues.size
         return sqrt(variance).roundToInt().coerceAtLeast(1)
@@ -98,16 +98,19 @@ object ClinicalEvaluator {
         }
     }
 
-    fun overallVitalsStatus(latest: HealthMetric?): VitalAssessment {
-        if (latest == null) return VitalAssessment("No Vitals", ClinicalSeverity.NEUTRAL)
+    fun overallVitalsStatus(
+        latestHr: Int?,
+        latestBpSys: Int?,
+        latestBpDia: Int?,
+        latestSugar: Int?,
+        age: Int? = null
+    ): VitalAssessment {
         val assessments = listOfNotNull(
-            latest.heartRate?.let { evaluateHeartRate(it) },
-            if (latest.bloodPressureSys != null && latest.bloodPressureDia != null) {
-                evaluateBloodPressure(latest.bloodPressureSys, latest.bloodPressureDia)
-            } else null,
-            latest.bloodSugar?.let { evaluateBloodSugar(it) }
+            latestHr?.let { evaluateHeartRate(it, age) },
+            if (latestBpSys != null && latestBpDia != null) evaluateBloodPressure(latestBpSys, latestBpDia) else null,
+            latestSugar?.let { evaluateBloodSugar(it) }
         )
-        if (assessments.isEmpty()) return VitalAssessment("Logged", ClinicalSeverity.NEUTRAL)
+        if (assessments.isEmpty()) return VitalAssessment("No data yet", ClinicalSeverity.NEUTRAL)
         return when {
             assessments.any { it.severity == ClinicalSeverity.ALERT } -> VitalAssessment("Attention Needed", ClinicalSeverity.ALERT)
             assessments.any { it.severity == ClinicalSeverity.CAUTION } -> VitalAssessment("Monitor Closely", ClinicalSeverity.CAUTION)
@@ -116,8 +119,23 @@ object ClinicalEvaluator {
     }
 
     /**
-     * Reference median SDNN (ms) by adult age bracket for educational comparison.
+     * Detects out-of-range critical readings requiring user attention.
      */
+    fun detectOutOfRangeAlert(latestHr: Int?, latestBpSys: Int?, latestBpDia: Int?, latestSugar: Int?): String? {
+        if (latestBpSys != null && latestBpDia != null &&
+            (latestBpSys >= ClinicalReferenceConfig.BP_CRISIS_SYS || latestBpDia >= ClinicalReferenceConfig.BP_CRISIS_DIA)
+        ) {
+            return "Blood pressure reading ($latestBpSys/$latestBpDia mmHg) is severely elevated. Rest and seek prompt medical advice."
+        }
+        if (latestHr != null && (latestHr < ClinicalReferenceConfig.HR_URGENT_LOW || latestHr > ClinicalReferenceConfig.HR_URGENT_HIGH)) {
+            return "Heart rate reading ($latestHr bpm) is outside typical resting bounds. If you feel dizzy or unwell, seek medical care."
+        }
+        if (latestSugar != null && (latestSugar < ClinicalReferenceConfig.GLUCOSE_URGENT_LOW || latestSugar > ClinicalReferenceConfig.GLUCOSE_URGENT_HIGH)) {
+            return "Blood glucose ($latestSugar mg/dL) is critically out of range. Verify with a re-test and contact your clinician."
+        }
+        return null
+    }
+
     private fun referenceHrvForAge(age: Int?): Double {
         return when {
             age == null -> 55.0
@@ -130,54 +148,36 @@ object ClinicalEvaluator {
     }
 
     /**
-     * Computes a plain-language insight strictly from real user metrics and age.
-     * Returns null when no heart-rate or vital readings exist yet.
+     * Computes a plain-language insight strictly from real readings in the selected range.
+     * Enforces minimum reading threshold (3 HR readings) before displaying comparative HRV stats.
      */
     fun computeInsightMessage(metrics: List<HealthMetric>, age: Int?): String? {
-        if (metrics.isEmpty()) return null
         val hrs = metrics.mapNotNull { it.heartRate }
-        val hrv = computeHrvSdnnMs(metrics)
+        val minRequired = ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS
 
-        if (hrv != null && hrs.size >= 2) {
-            val norm = referenceHrvForAge(age)
-            val pctDiff = (((hrv - norm) / norm) * 100.0).roundToInt()
-            val agePhrase = if (age != null) "for your age group" else "for adult resting norms"
-            return when {
-                pctDiff >= 3 -> "Your logged HRV (${hrv} ms) is ${pctDiff}% higher than average $agePhrase."
-                pctDiff <= -3 -> "Your logged HRV (${hrv} ms) is ${abs(pctDiff)}% below average $agePhrase — prioritize rest and hydration."
-                else -> "Your logged HRV (${hrv} ms) is right on average $agePhrase."
-            }
+        if (hrs.isEmpty()) return null
+        if (hrs.size < minRequired) {
+            val remaining = minRequired - hrs.size
+            return "Log $remaining more heart-rate reading${if (remaining == 1) "" else "s"} in this range to unlock HRV trend insights."
         }
 
-        if (hrs.isNotEmpty()) {
-            val avgHr = hrs.average().roundToInt()
-            val assessment = evaluateHeartRate(avgHr)
-            return "Average resting heart rate is $avgHr bpm (${assessment.label}) across ${hrs.size} logged reading${if (hrs.size == 1) "" else "s"}."
+        val hrv = computeHrvSdnnMs(metrics) ?: return null
+        val norm = referenceHrvForAge(age)
+        val pctDiff = (((hrv - norm) / norm) * 100.0).roundToInt()
+        val agePhrase = if (age != null) "for your age group" else "for adult resting norms"
+        return when {
+            pctDiff >= 3 -> "Your HRV ($hrv ms) across ${hrs.size} readings is ${pctDiff}% higher than average $agePhrase."
+            pctDiff <= -3 -> "Your HRV ($hrv ms) across ${hrs.size} readings is ${abs(pctDiff)}% below average $agePhrase — prioritize rest and hydration."
+            else -> "Your HRV ($hrv ms) across ${hrs.size} readings is right on average $agePhrase."
         }
-
-        val latest = metrics.first()
-        if (latest.bloodPressureSys != null && latest.bloodPressureDia != null) {
-            val bpStatus = evaluateBloodPressure(latest.bloodPressureSys, latest.bloodPressureDia)
-            return "Latest blood pressure is ${latest.bloodPressureSys}/${latest.bloodPressureDia} mmHg (${bpStatus.label})."
-        }
-
-        return "Keep logging daily vitals to unlock personalized cardiovascular trend insights."
     }
 
-    /**
-     * Maps real metric timestamps into 18 time-of-day buckets across 24 hours (12am .. 8pm+)
-     * for DotBarChart. Buckets without readings remain 0f (no synthetic bars).
-     */
     fun buildTimeOfDayBuckets(metrics: List<HealthMetric>, bucketCount: Int = 18): List<Float> {
         val hrs = metrics.mapNotNull { m ->
             val hr = m.heartRate ?: return@mapNotNull null
-            val ts = m.createdAt?.toDate()
-            val hour = if (ts != null) {
-                val cal = Calendar.getInstance().apply { time = ts }
-                cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
-            } else {
-                12f
-            }
+            val ts = m.createdAt?.toDate() ?: return@mapNotNull null
+            val cal = Calendar.getInstance().apply { time = ts }
+            val hour = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
             hour to hr
         }
         if (hrs.isEmpty()) return List(bucketCount) { 0f }
@@ -201,11 +201,60 @@ object ClinicalEvaluator {
         }
     }
 
-    fun filterMetricsByDays(metrics: List<HealthMetric>, days: Int): List<HealthMetric> {
-        val cutoffMillis = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+    fun filterMetricsByDays(metrics: List<HealthMetric>, days: Int, nowMillis: Long = System.currentTimeMillis()): List<HealthMetric> {
+        val cutoffMillis = nowMillis - days * 24L * 60L * 60L * 1000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return metrics.filter { m ->
             val ts = m.createdAt?.toDate()?.time
-            ts == null || ts >= cutoffMillis
+            if (ts != null) {
+                ts >= cutoffMillis
+            } else {
+                val parsed = runCatching { fmt.parse(m.date)?.time }.getOrNull()
+                parsed != null && parsed >= cutoffMillis
+            }
         }
+    }
+
+    fun relativeTimeLabel(timestamp: Timestamp?, fallbackDate: String = "", nowMillis: Long = System.currentTimeMillis()): String {
+        val ts = timestamp?.toDate()?.time ?: return if (fallbackDate.isNotBlank()) fallbackDate else ""
+        val diffMs = (nowMillis - ts).coerceAtLeast(0L)
+        val minutes = diffMs / 60_000L
+        val hours = minutes / 60L
+        val days = hours / 24L
+        return when {
+            minutes < 1 -> "Just now"
+            minutes < 60 -> "${minutes}m ago"
+            hours < 24 -> "${hours}h ago"
+            days < 7 -> "${days}d ago"
+            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ts))
+        }
+    }
+
+    /**
+     * Counts consecutive calendar days with at least one real vital logged (ending today or yesterday).
+     */
+    fun computeLoggingStreakDays(metrics: List<HealthMetric>): Int {
+        if (metrics.isEmpty()) return 0
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val loggedDates = metrics.mapNotNull { m ->
+            val ts = m.createdAt?.toDate()
+            if (ts != null) fmt.format(ts) else m.date.takeIf { it.isNotBlank() }
+        }.toSet()
+
+        if (loggedDates.isEmpty()) return 0
+
+        val cal = Calendar.getInstance()
+        val today = fmt.format(cal.time)
+        if (!loggedDates.contains(today)) {
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+            if (!loggedDates.contains(fmt.format(cal.time))) return 0
+        }
+
+        var streak = 0
+        while (loggedDates.contains(fmt.format(cal.time))) {
+            streak += 1
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return streak
     }
 }

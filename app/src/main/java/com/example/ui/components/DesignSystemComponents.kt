@@ -185,6 +185,7 @@ fun StatTile(
     unit: String,
     statusLabel: String? = null,
     statusColor: Color = MedZTheme.colors.statusGood,
+    footerLabel: String? = null,
     icon: ImageVector,
     containerColor: Color = MedZTheme.colors.cardSurface,
     onClick: (() -> Unit)? = null,
@@ -266,6 +267,16 @@ fun StatTile(
                         modifier = Modifier.padding(bottom = 3.dp)
                     )
                 }
+            }
+            if (!footerLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = footerLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
