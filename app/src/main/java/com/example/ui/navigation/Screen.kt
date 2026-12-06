@@ -54,7 +54,11 @@ sealed class Screen(
         unselectedIcon = Icons.Outlined.Person
     )
 
-    // Additional sub-routes
+    data object EcgRecording : Screen(
+        route = "ecg_recording",
+        title = "ECG Recording"
+    )
+
     data object ScanPrescription : Screen(
         route = "scan_prescription",
         title = "Scan Prescription"
@@ -67,22 +71,12 @@ sealed class Screen(
 
     data object MedicineDiscovery : Screen(
         route = "medicine_discovery",
-        title = "Find Medicines"
+        title = "Medicines"
     )
 
     data object LabTestDiscovery : Screen(
         route = "lab_test_discovery",
         title = "Lab Tests"
-    )
-
-    data object BookAppointment : Screen(
-        route = "book_appointment",
-        title = "Book Appointment"
-    )
-
-    data object LogVitals : Screen(
-        route = "log_vitals",
-        title = "Track Vitals"
     )
 }
 

@@ -1,32 +1,21 @@
 package com.example.ui.navigation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -35,17 +24,20 @@ import com.example.data.repository.AiRepository
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.DiscoveryRepository
 import com.example.data.repository.FirestoreRepository
+import com.example.ui.components.FloatingPillTabBar
 import com.example.ui.screens.assistant.AssistantScreen
 import com.example.ui.screens.discovery.DiscoveryScreen
+import com.example.ui.screens.health.EcgRecordingScreen
 import com.example.ui.screens.health.HealthTrackerScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.prescriptions.PrescriptionHistoryScreen
 import com.example.ui.screens.prescriptions.ScanPrescriptionScreen
 import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.records.RecordsScreen
-import com.example.ui.theme.VioletContainer
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.MedZDarkMode
+import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.viewmodel.AssistantViewModel
+import com.example.ui.viewmodel.DiscoveryTab
 import com.example.ui.viewmodel.DiscoveryViewModel
 import com.example.ui.viewmodel.HealthViewModel
 import com.example.ui.viewmodel.HomeViewModel
@@ -56,19 +48,22 @@ import com.example.ui.viewmodel.RecordsViewModel
 @Composable
 fun MedZNavHost(
     currentUserId: String,
+    visualTheme: MedZVisualTheme,
+    darkMode: MedZDarkMode,
+    onSelectVisualTheme: (MedZVisualTheme) -> Unit,
+    onToggleVisualTheme: () -> Unit,
+    onSelectDarkMode: (MedZDarkMode) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
 
-    // Initialize repositories
     val firestoreRepository = remember(currentUserId) { FirestoreRepository(context) }
     val authRepository = remember { AuthRepository(context) }
     val aiRepository = remember { AiRepository() }
     val discoveryRepository = remember { DiscoveryRepository() }
 
-    // Initialize ViewModels scoped to authenticated user
     val homeViewModel = remember(currentUserId) { HomeViewModel(currentUserId, firestoreRepository) }
     val assistantViewModel = remember(currentUserId) { AssistantViewModel(currentUserId, aiRepository, firestoreRepository) }
     val healthViewModel = remember(currentUserId) { HealthViewModel(currentUserId, firestoreRepository) }
@@ -79,132 +74,97 @@ fun MedZNavHost(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-
-    // Check if bottom bar should be shown
     val showBottomBar = BottomNavItems.any { it.route == currentRoute }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(
-                    modifier = Modifier
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .testTag("med_z_bottom_navigation"),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 6.dp
-                ) {
-                    BottomNavItems.forEach { screen ->
-                        val selected = currentRoute == screen.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (currentRoute != screen.route) {
-                                    navController.navigate(screen.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = {
-                                val icon = if (selected) screen.selectedIcon else screen.unselectedIcon
-                                if (icon != null) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = screen.title
-                                    )
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = screen.title,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = VioletPrimary,
-                                selectedTextColor = VioletPrimary,
-                                indicatorColor = VioletContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier.testTag("nav_item_${screen.route}")
-                        )
-                    }
+    fun navigateTopLevel(route: String) {
+        if (currentRoute != route) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
                 }
+                launchSingleTop = true
+                restoreState = true
             }
         }
-    ) { innerPadding ->
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Home Destination
             composable(Screen.Home.route) {
                 val dashboardData by homeViewModel.uiState.collectAsState()
                 HomeScreen(
                     dashboardData = dashboardData,
-                    onNavigateToAssistant = {
-                        navController.navigate(Screen.Assistant.route)
-                    },
-                    onNavigateToScan = {
-                        navController.navigate(Screen.ScanPrescription.route)
-                    },
-                    onNavigateToHealth = {
-                        navController.navigate(Screen.Health.route)
-                    },
+                    onToggleTheme = onToggleVisualTheme,
+                    onRetry = { homeViewModel.refresh() },
+                    onNavigateToAssistant = { navigateTopLevel(Screen.Assistant.route) },
+                    onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) },
+                    onNavigateToHealth = { navigateTopLevel(Screen.Health.route) },
+                    onNavigateToEcg = { navController.navigate(Screen.EcgRecording.route) },
                     onNavigateToMedicines = {
-                        discoveryViewModel.setTab(com.example.ui.viewmodel.DiscoveryTab.MEDICINES)
+                        discoveryViewModel.setTab(DiscoveryTab.MEDICINES)
                         navController.navigate(Screen.MedicineDiscovery.route)
                     },
                     onNavigateToLabTests = {
-                        discoveryViewModel.setTab(com.example.ui.viewmodel.DiscoveryTab.LAB_TESTS)
+                        discoveryViewModel.setTab(DiscoveryTab.LAB_TESTS)
                         navController.navigate(Screen.LabTestDiscovery.route)
                     },
-                    onNavigateToRecords = {
-                        navController.navigate(Screen.Records.route)
-                    },
-                    onNavigateToProfile = {
-                        navController.navigate(Screen.Profile.route)
-                    },
-                    onNavigateToPrescriptionHistory = {
-                        navController.navigate(Screen.PrescriptionHistory.route)
-                    }
+                    onNavigateToRecords = { navigateTopLevel(Screen.Records.route) },
+                    onNavigateToProfile = { navigateTopLevel(Screen.Profile.route) },
+                    onNavigateToPrescriptionHistory = { navController.navigate(Screen.PrescriptionHistory.route) }
                 )
             }
 
-            // AI Assistant Destination
             composable(Screen.Assistant.route) {
-                AssistantScreen(viewModel = assistantViewModel)
+                AssistantScreen(
+                    viewModel = assistantViewModel,
+                    onAttachPrescription = { navController.navigate(Screen.ScanPrescription.route) }
+                )
             }
 
-            // Health Tracker Destination
             composable(Screen.Health.route) {
-                HealthTrackerScreen(viewModel = healthViewModel)
+                HealthTrackerScreen(
+                    viewModel = healthViewModel,
+                    onOpenEcgRecording = { navController.navigate(Screen.EcgRecording.route) }
+                )
             }
 
-            // Health Records Destination
             composable(Screen.Records.route) {
-                RecordsScreen(viewModel = recordsViewModel)
+                RecordsScreen(
+                    viewModel = recordsViewModel,
+                    onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) },
+                    onNavigateToAssistant = { navigateTopLevel(Screen.Assistant.route) },
+                    onNavigateToEcg = { navController.navigate(Screen.EcgRecording.route) }
+                )
             }
 
-            // Profile Destination
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     viewModel = profileViewModel,
+                    visualTheme = visualTheme,
+                    darkMode = darkMode,
+                    onSelectVisualTheme = onSelectVisualTheme,
+                    onSelectDarkMode = onSelectDarkMode,
+                    onOpenEcgRecording = { navController.navigate(Screen.EcgRecording.route) },
                     onSignOutComplete = onSignOut
                 )
             }
 
-            // Sub-screen: Scan Prescription
+            composable(Screen.EcgRecording.route) {
+                BackHandler { navController.popBackStack() }
+                EcgRecordingScreen(
+                    onBack = { navController.popBackStack() },
+                    onSaveBpm = { bpm ->
+                        healthViewModel.logHeartRateReading(bpm)
+                    }
+                )
+            }
+
             composable(Screen.ScanPrescription.route) {
-                BackHandler {
-                    navController.popBackStack()
-                }
+                BackHandler { navController.popBackStack() }
                 ScanPrescriptionScreen(
                     viewModel = prescriptionViewModel,
                     onSavedSuccessfully = {
@@ -215,46 +175,49 @@ fun MedZNavHost(
                 )
             }
 
-            // Sub-screen: Prescription History
             composable(Screen.PrescriptionHistory.route) {
-                BackHandler {
-                    navController.popBackStack()
-                }
+                BackHandler { navController.popBackStack() }
                 PrescriptionHistoryScreen(
                     viewModel = prescriptionViewModel,
-                    onNavigateToScan = {
-                        navController.navigate(Screen.ScanPrescription.route)
-                    }
+                    onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) }
                 )
             }
 
-            // Sub-screen: Medicine Discovery
             composable(Screen.MedicineDiscovery.route) {
-                BackHandler {
-                    navController.popBackStack()
-                }
+                BackHandler { navController.popBackStack() }
                 DiscoveryScreen(
                     viewModel = discoveryViewModel,
                     onAskAboutItem = { query ->
                         assistantViewModel.sendMessage(query)
-                        navController.navigate(Screen.Assistant.route)
+                        navigateTopLevel(Screen.Assistant.route)
                     }
                 )
             }
 
-            // Sub-screen: Lab Tests Discovery
             composable(Screen.LabTestDiscovery.route) {
-                BackHandler {
-                    navController.popBackStack()
-                }
+                BackHandler { navController.popBackStack() }
                 DiscoveryScreen(
                     viewModel = discoveryViewModel,
                     onAskAboutItem = { query ->
                         assistantViewModel.sendMessage(query)
-                        navController.navigate(Screen.Assistant.route)
+                        navigateTopLevel(Screen.Assistant.route)
                     }
                 )
             }
+        }
+
+        // Floating Translucent Pill Tab Bar
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            FloatingPillTabBar(
+                items = BottomNavItems,
+                currentRoute = currentRoute,
+                onSelect = { screen -> navigateTopLevel(screen.route) }
+            )
         }
     }
 }

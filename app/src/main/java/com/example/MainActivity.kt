@@ -16,10 +16,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.repository.AuthRepository
 import com.example.ui.navigation.MedZNavHost
 import com.example.ui.screens.auth.SignInScreen
+import com.example.ui.theme.MedZDarkMode
+import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.ThemePreferences
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.util.configureAppCheck
 import com.google.firebase.Firebase
@@ -38,12 +42,26 @@ class MainActivity : ComponentActivity() {
 
         // STEP 3: Initialize UI
         setContent {
-            MyApplicationTheme {
+            val context = LocalContext.current
+            val themePrefs = remember(context) { ThemePreferences(context) }
+            val visualTheme by themePrefs.visualTheme.collectAsState()
+            val darkMode by themePrefs.darkMode.collectAsState()
+
+            MyApplicationTheme(
+                visualTheme = visualTheme,
+                darkModePreference = darkMode
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MedZAppRoot()
+                    MedZAppRoot(
+                        visualTheme = visualTheme,
+                        darkMode = darkMode,
+                        onSelectVisualTheme = { themePrefs.setVisualTheme(it) },
+                        onToggleVisualTheme = { themePrefs.toggleVisualTheme() },
+                        onSelectDarkMode = { themePrefs.setDarkMode(it) }
+                    )
                 }
             }
         }
@@ -51,10 +69,16 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MedZAppRoot() {
+fun MedZAppRoot(
+    visualTheme: MedZVisualTheme,
+    darkMode: MedZDarkMode,
+    onSelectVisualTheme: (MedZVisualTheme) -> Unit,
+    onToggleVisualTheme: () -> Unit,
+    onSelectDarkMode: (MedZDarkMode) -> Unit
+) {
     val auth = Firebase.auth
     var currentUser by remember { mutableStateOf(auth.currentUser) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val authRepository = remember(context) { AuthRepository(context) }
     val authViewModel = remember(authRepository) { AuthViewModel(authRepository) }
     val authUiState by authViewModel.uiState.collectAsState()
@@ -78,10 +102,14 @@ fun MedZAppRoot() {
         )
     } else {
         val uid = currentUser!!.uid
-        // Key by uid so signing out or switching accounts cleanly resets Compose UI state
         key(uid) {
             MedZNavHost(
                 currentUserId = uid,
+                visualTheme = visualTheme,
+                darkMode = darkMode,
+                onSelectVisualTheme = onSelectVisualTheme,
+                onToggleVisualTheme = onToggleVisualTheme,
+                onSelectDarkMode = onSelectDarkMode,
                 onSignOut = {
                     authViewModel.signOut()
                 }

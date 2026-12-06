@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.UserProfile
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.FirestoreRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 
 data class ProfileState(
     val userProfile: UserProfile? = null,
+    val photoUrl: String? = null,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
@@ -25,7 +27,14 @@ class ProfileViewModel(
     private val authRepository: AuthRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ProfileState(isLoading = true))
+    private var observeJob: Job? = null
+
+    private val _uiState = MutableStateFlow(
+        ProfileState(
+            photoUrl = authRepository.currentUser?.photoUrl?.toString(),
+            isLoading = true
+        )
+    )
     val uiState: StateFlow<ProfileState> = _uiState.asStateFlow()
 
     init {
@@ -33,25 +42,35 @@ class ProfileViewModel(
     }
 
     private fun observeProfile() {
-        viewModelScope.launch {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isLoading = true,
+                errorMessage = null,
+                photoUrl = authRepository.currentUser?.photoUrl?.toString()
+            )
             firestoreRepository.observeUserProfile(userId)
                 .catch { error ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = error.localizedMessage
+                        errorMessage = error.localizedMessage ?: "Failed to load profile."
                     )
                 }
                 .collect { profile ->
                     _uiState.value = _uiState.value.copy(
                         userProfile = profile ?: UserProfile(
                             userId = userId,
-                            fullName = authRepository.currentUser?.displayName ?: "User",
+                            fullName = authRepository.currentUser?.displayName ?: "Med Z Member",
                             email = authRepository.currentUser?.email
                         ),
                         isLoading = false
                     )
                 }
         }
+    }
+
+    fun refresh() {
+        observeProfile()
     }
 
     fun updateProfile(
@@ -68,14 +87,14 @@ class ProfileViewModel(
             _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
             val updated = UserProfile(
                 userId = userId,
-                fullName = fullName,
+                fullName = fullName.trim().ifBlank { authRepository.currentUser?.displayName ?: "Med Z Member" },
                 email = authRepository.currentUser?.email,
-                phoneNumber = phone.ifBlank { null },
+                phoneNumber = phone.trim().ifBlank { null },
                 age = age,
-                gender = gender.ifBlank { null },
-                bloodGroup = bloodGroup.ifBlank { null },
-                allergies = allergies.ifBlank { null },
-                emergencyContact = emergencyContact.ifBlank { null },
+                gender = gender.trim().ifBlank { null },
+                bloodGroup = bloodGroup.trim().ifBlank { null },
+                allergies = allergies.trim().ifBlank { null },
+                emergencyContact = emergencyContact.trim().ifBlank { null },
                 createdAt = _uiState.value.userProfile?.createdAt
             )
 

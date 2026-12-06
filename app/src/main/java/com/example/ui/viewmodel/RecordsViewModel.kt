@@ -3,8 +3,10 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.Appointment
+import com.example.data.model.HealthMetric
 import com.example.data.model.HealthRecord
 import com.example.data.repository.FirestoreRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 data class RecordsState(
     val records: List<HealthRecord> = emptyList(),
     val appointments: List<Appointment> = emptyList(),
+    val recentMetrics: List<HealthMetric> = emptyList(),
     val selectedCategory: String = "All",
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
@@ -25,6 +28,8 @@ class RecordsViewModel(
     private val firestoreRepository: FirestoreRepository
 ) : ViewModel() {
 
+    private var observeJob: Job? = null
+
     private val _uiState = MutableStateFlow(RecordsState(isLoading = true))
     val uiState: StateFlow<RecordsState> = _uiState.asStateFlow()
 
@@ -33,12 +38,17 @@ class RecordsViewModel(
     }
 
     private fun observeData() {
-        viewModelScope.launch {
-            // Records listener
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+
             launch {
                 firestoreRepository.observeRecords(userId)
                     .catch { error ->
-                        _uiState.value = _uiState.value.copy(errorMessage = error.localizedMessage)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = error.localizedMessage ?: "Failed to load health records."
+                        )
                     }
                     .collect { list ->
                         _uiState.value = _uiState.value.copy(
@@ -48,11 +58,13 @@ class RecordsViewModel(
                     }
             }
 
-            // Appointments listener
             launch {
                 firestoreRepository.observeAppointments(userId)
                     .catch { error ->
-                        _uiState.value = _uiState.value.copy(errorMessage = error.localizedMessage)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = error.localizedMessage
+                        )
                     }
                     .collect { appts ->
                         _uiState.value = _uiState.value.copy(
@@ -61,7 +73,19 @@ class RecordsViewModel(
                         )
                     }
             }
+
+            launch {
+                firestoreRepository.observeMetrics(userId)
+                    .catch { /* Non-fatal for diagnostics summary */ }
+                    .collect { metrics ->
+                        _uiState.value = _uiState.value.copy(recentMetrics = metrics.take(6))
+                    }
+            }
         }
+    }
+
+    fun refresh() {
+        observeData()
     }
 
     fun setCategoryFilter(category: String) {
@@ -78,15 +102,15 @@ class RecordsViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true)
+            _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
             val record = HealthRecord(
                 userId = userId,
                 title = title,
                 category = category,
                 date = date,
-                doctorOrLab = doctorOrLab,
-                notes = notes,
-                keyFindings = keyFindings
+                doctorOrLab = doctorOrLab?.ifBlank { null },
+                notes = notes?.ifBlank { null },
+                keyFindings = keyFindings?.ifBlank { null }
             )
 
             try {
@@ -96,7 +120,20 @@ class RecordsViewModel(
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
-                    errorMessage = e.localizedMessage ?: "Failed to upload health record."
+                    errorMessage = e.localizedMessage ?: "Failed to save health record."
+                )
+            }
+        }
+    }
+
+    fun deleteHealthRecord(recordId: String) {
+        if (recordId.isBlank()) return
+        viewModelScope.launch {
+            try {
+                firestoreRepository.deleteRecord(recordId)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = e.localizedMessage ?: "Failed to delete health record."
                 )
             }
         }
@@ -113,16 +150,16 @@ class RecordsViewModel(
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSaving = true)
+            _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
             val appt = Appointment(
                 userId = userId,
                 doctorName = doctorName,
-                specialty = specialty,
-                clinicName = clinicName,
+                specialty = specialty.ifBlank { null },
+                clinicName = clinicName.ifBlank { null },
                 date = date,
                 time = time,
                 type = type,
-                notes = notes,
+                notes = notes.ifBlank { null },
                 status = "upcoming"
             )
 

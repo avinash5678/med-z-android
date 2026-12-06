@@ -373,88 +373,29 @@ class FirestoreRepository(
         }
     }
 
-    // -------------------------------------------------------------
-    // Seed Sample Companion Data (Clearly labeled as initial demo data)
-    // -------------------------------------------------------------
-    suspend fun seedSampleDataIfEmpty(userId: String) {
+    suspend fun deleteRecord(recordId: String) {
+        val uid = requireUserId()
+        val docRef = db.collection("users").document(uid).collection("records").document(recordId)
         try {
-            val metricsSnapshot = db.collection("users").document(userId).collection("healthMetrics")
-                .limit(1)
-                .get()
-                .await()
-
-            if (metricsSnapshot.isEmpty) {
-                // Seed initial health metric
-                val metricRef = db.collection("users").document(userId).collection("healthMetrics").document()
-                metricRef.set(
-                    mapOf(
-                        "userId" to userId,
-                        "date" to "2026-11-07",
-                        "heartRate" to 72,
-                        "bloodPressureSys" to 118,
-                        "bloodPressureDia" to 78,
-                        "bloodSugar" to 95,
-                        "sleepHours" to 7.5,
-                        "steps" to 8450,
-                        "waterMl" to 2200,
-                        "weightKg" to 68.5,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-
-                // Seed initial sample prescription
-                val rxRef = db.collection("users").document(userId).collection("prescriptions").document()
-                rxRef.set(
-                    mapOf(
-                        "userId" to userId,
-                        "doctorName" to "Dr. Sarah Jenkins, MD",
-                        "date" to "2026-11-02",
-                        "diagnosis" to "Seasonal Upper Respiratory Allergy (Sample Record)",
-                        "notes" to "Take antihistamine once daily at bedtime. Hydrate adequately.",
-                        "medicationsSummary" to "Cetirizine 10mg (1 tablet / night, 7 days); Fluticasone Nasal Spray (1 spray / nostril daily)",
-                        "status" to "active",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-
-                // Seed initial sample appointment
-                val apptRef = db.collection("users").document(userId).collection("appointments").document()
-                apptRef.set(
-                    mapOf(
-                        "userId" to userId,
-                        "doctorName" to "Dr. Robert Vance",
-                        "specialty" to "Cardiology Review",
-                        "clinicName" to "Metro Healthcare Center, Room 304",
-                        "date" to "2026-11-14",
-                        "time" to "10:30 AM",
-                        "status" to "upcoming",
-                        "notes" to "Annual cardiovascular screening and ECG review.",
-                        "type" to "in-person",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-
-                // Seed initial sample record
-                val recRef = db.collection("users").document(userId).collection("records").document()
-                recRef.set(
-                    mapOf(
-                        "userId" to userId,
-                        "title" to "Comprehensive Metabolic Panel (Sample)",
-                        "category" to "Lab",
-                        "date" to "2026-10-28",
-                        "doctorOrLab" to "St. Jude Diagnostic Laboratories",
-                        "notes" to "All electrolyte and kidney function markers within optimal reference ranges.",
-                        "keyFindings" to "Glucose: 92 mg/dL | BUN: 14 mg/dL | Creatinine: 0.9 mg/dL | eGFR: >90",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+            docRef.delete().await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "users/$userId/seed")
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            throw e
+        }
+    }
+
+    suspend fun deletePrescription(prescriptionId: String) {
+        val uid = requireUserId()
+        val docRef = db.collection("users").document(uid).collection("prescriptions").document(prescriptionId)
+        try {
+            docRef.delete().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            throw e
         }
     }
 }

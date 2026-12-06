@@ -11,21 +11,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,9 +46,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.MedicalTeal
-import com.example.ui.theme.VioletContainer
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.components.MedZCard
+import com.example.ui.theme.MedZRadii
+import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.AuthUiState
 
 @Composable
@@ -59,232 +59,204 @@ fun SignInScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val colors = MedZTheme.colors
     val scrollState = rememberScrollState()
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        VioletContainer.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+            .background(colors.backgroundBrush)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 24.dp, vertical = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Med Z Logo Icon
-            Surface(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(24.dp)),
-                color = VioletPrimary,
-                shadowElevation = 8.dp
-            ) {
+            Column {
+                // Hero visual
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(MedZRadii.hero))
+                        .background(colors.bentoMint),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_med_z_fg),
-                        contentDescription = "Med Z Logo",
-                        modifier = Modifier.size(68.dp)
+                        painter = painterResource(id = R.drawable.img_heart_hero_1796569738601),
+                        contentDescription = "Med Z heart visual",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = "Med Z",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+                Text(
+                    text = "Med Z",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tracking your\nhealth, clearly.",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = colors.inkPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Log real vitals, scan prescriptions with AI, and keep records synced privately to your Google account.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary
+                )
 
-            Text(
-                text = "Your AI Healthcare Companion",
-                style = MaterialTheme.typography.bodyLarge,
-                color = VioletPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
+                Spacer(modifier = Modifier.height(24.dp))
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Track vitals, scan prescriptions with AI, consult smart healthcare assistance, and discover medicines and tests.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Value props
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    FeatureCheckRow(
-                        title = "Fast AI Healthcare Consultation",
-                        subtitle = "Instant, low-latency insights powered by Gemini 3.1",
-                        icon = Icons.Default.AutoAwesome,
-                        tint = VioletPrimary
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FeatureCheckRow(
-                        title = "Smart Prescription Analysis",
-                        subtitle = "Extract dosages, timing, and recovery instructions automatically",
-                        icon = Icons.Default.CheckCircle,
-                        tint = MedicalTeal
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    FeatureCheckRow(
-                        title = "Private & Secure Cloud Vault",
-                        subtitle = "Encrypted health records and vitals backed by Google Cloud",
-                        icon = Icons.Default.Security,
-                        tint = Color(0xFF2563EB)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(36.dp))
-
-            // Error Message Banner if any
-            if (authState is AuthUiState.Unauthenticated && authState.errorMessage != null) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = authState.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(14.dp),
-                        textAlign = TextAlign.Center
+                    HighlightPillCard(
+                        icon = Icons.Outlined.MonitorHeart,
+                        label = "Live Vitals",
+                        bg = colors.bentoSky,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HighlightPillCard(
+                        icon = Icons.Outlined.DocumentScanner,
+                        label = "Scan Rx",
+                        bg = colors.bentoMint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HighlightPillCard(
+                        icon = Icons.Outlined.AutoAwesome,
+                        label = "Ask Med Z",
+                        bg = colors.bentoButter,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // Visible "Sign in with Google" Interactive Button (Mandatory)
-            val isLoading = authState is AuthUiState.Loading
+            Spacer(modifier = Modifier.height(28.dp))
 
-            Button(
-                onClick = {
-                    if (activity != null) {
-                        onSignInClick(activity)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("google_sign_in_button"),
-                enabled = !isLoading && activity != null,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VioletPrimary,
-                    contentColor = Color.White
-                ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = Color.White,
-                        strokeWidth = 2.5.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Signing in with Google...", fontWeight = FontWeight.SemiBold)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.size(26.dp),
-                            shape = CircleShape,
-                            color = Color.White
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "G",
-                                    color = Color(0xFF4285F4),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (authState is AuthUiState.Unauthenticated && authState.errorMessage != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
                         Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = authState.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
+
+                val isLoading = authState is AuthUiState.Loading
+                Button(
+                    onClick = { if (activity != null) onSignInClick(activity) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .testTag("google_sign_in_button"),
+                    enabled = !isLoading && activity != null,
+                    shape = RoundedCornerShape(MedZRadii.chip),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.tabActiveBg,
+                        contentColor = colors.tabActiveIcon
+                    )
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = colors.tabActiveIcon,
+                            strokeWidth = 2.5.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Signing in...", fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                modifier = Modifier.size(26.dp),
+                                shape = CircleShape,
+                                color = Color.White
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "G",
+                                        color = Color(0xFF4285F4),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Continue with Google",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Protected by Google Sign-In & Cloud Firestore",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkMuted,
+                    textAlign = TextAlign.Center
+                )
             }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "Protected by Google Identity & Cloud Firestore Zero-Trust Security",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center
-            )
         }
     }
 }
 
 @Composable
-private fun FeatureCheckRow(
-    title: String,
-    subtitle: String,
+private fun HighlightPillCard(
     icon: ImageVector,
-    tint: Color
+    label: String,
+    bg: Color,
+    modifier: Modifier = Modifier
 ) {
-    Row(verticalAlignment = Alignment.Top) {
-        Box(
+    val colors = MedZTheme.colors
+    MedZCard(
+        modifier = modifier,
+        containerColor = bg,
+        cornerRadius = 22.dp
+    ) {
+        Column(
             modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = title,
-                tint = tint,
-                modifier = Modifier.size(18.dp)
+                contentDescription = label,
+                tint = colors.inkPrimary,
+                modifier = Modifier.size(20.dp)
             )
-        }
-        Spacer(modifier = Modifier.width(14.dp))
-        Column {
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.inkPrimary,
+                maxLines = 1
             )
         }
     }

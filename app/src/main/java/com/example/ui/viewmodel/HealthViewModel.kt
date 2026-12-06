@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.HealthMetric
 import com.example.data.repository.FirestoreRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +19,9 @@ import java.util.Locale
 data class HealthTrackerState(
     val metricsList: List<HealthMetric> = emptyList(),
     val latestMetric: HealthMetric? = null,
+    val selectedRangeDays: Int = 7,
+    val userAge: Int? = null,
+    val firstName: String = "there",
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val saveSuccess: Boolean = false,
@@ -27,30 +33,80 @@ class HealthViewModel(
     private val firestoreRepository: FirestoreRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(HealthTrackerState(isLoading = true))
+    private var observeJob: Job? = null
+
+    private val _uiState = MutableStateFlow(
+        HealthTrackerState(
+            firstName = Firebase.auth.currentUser?.displayName
+                ?.trim()?.split(Regex("\\s+"))?.firstOrNull().orEmpty().ifBlank { "there" },
+            isLoading = true
+        )
+    )
     val uiState: StateFlow<HealthTrackerState> = _uiState.asStateFlow()
 
     init {
-        observeMetrics()
+        observeData()
     }
 
-    private fun observeMetrics() {
-        viewModelScope.launch {
-            firestoreRepository.observeMetrics(userId)
-                .catch { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        errorMessage = error.localizedMessage
-                    )
-                }
-                .collect { metrics ->
-                    _uiState.value = _uiState.value.copy(
-                        metricsList = metrics,
-                        latestMetric = metrics.firstOrNull(),
-                        isLoading = false
-                    )
-                }
+    private fun observeData() {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+
+            launch {
+                firestoreRepository.observeUserProfile(userId)
+                    .catch { /* Non-fatal */ }
+                    .collect { profile ->
+                        val first = profile?.fullName?.takeIf { it.isNotBlank() }
+                            ?.trim()?.split(Regex("\\s+"))?.firstOrNull()
+                            ?: Firebase.auth.currentUser?.displayName?.trim()?.split(Regex("\\s+"))?.firstOrNull()
+                            ?: "there"
+                        _uiState.value = _uiState.value.copy(
+                            userAge = profile?.age,
+                            firstName = first
+                        )
+                    }
+            }
+
+            launch {
+                firestoreRepository.observeMetrics(userId)
+                    .catch { error ->
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            errorMessage = error.localizedMessage ?: "Could not load health metrics."
+                        )
+                    }
+                    .collect { metrics ->
+                        _uiState.value = _uiState.value.copy(
+                            metricsList = metrics,
+                            latestMetric = metrics.firstOrNull(),
+                            isLoading = false
+                        )
+                    }
+            }
         }
+    }
+
+    fun setRangeDays(days: Int) {
+        _uiState.value = _uiState.value.copy(selectedRangeDays = days)
+    }
+
+    fun refresh() {
+        observeData()
+    }
+
+    fun logHeartRateReading(bpm: Int, onSuccess: () -> Unit = {}) {
+        logVitals(
+            heartRate = bpm,
+            bpSys = null,
+            bpDia = null,
+            bloodSugar = null,
+            sleepHours = null,
+            steps = null,
+            waterMl = null,
+            weightKg = null,
+            onSuccess = onSuccess
+        )
     }
 
     fun logVitals(

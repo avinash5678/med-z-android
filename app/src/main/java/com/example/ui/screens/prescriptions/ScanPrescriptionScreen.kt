@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -106,6 +108,8 @@ fun ScanPrescriptionScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -222,7 +226,7 @@ fun ScanPrescriptionScreen(
                     value = prescriptionTextInput,
                     onValueChange = { prescriptionTextInput = it },
                     placeholder = {
-                        Text("e.g. Dr. Sarah Jenkins. Rx: Amoxicillin 500mg 1 tab twice daily after food for 5 days. Paracetamol 650mg SOS.")
+                        Text("Paste medication instructions, dosages, frequency, and duration from your prescription...")
                     },
                     modifier = Modifier
                         .fillMaxWidth()
