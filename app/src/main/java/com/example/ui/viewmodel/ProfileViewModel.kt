@@ -1,0 +1,102 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.UserProfile
+import com.example.data.repository.AuthRepository
+import com.example.data.repository.FirestoreRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+
+data class ProfileState(
+    val userProfile: UserProfile? = null,
+    val isLoading: Boolean = false,
+    val isSaving: Boolean = false,
+    val saveSuccess: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class ProfileViewModel(
+    private val userId: String,
+    private val firestoreRepository: FirestoreRepository,
+    private val authRepository: AuthRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ProfileState(isLoading = true))
+    val uiState: StateFlow<ProfileState> = _uiState.asStateFlow()
+
+    init {
+        observeProfile()
+    }
+
+    private fun observeProfile() {
+        viewModelScope.launch {
+            firestoreRepository.observeUserProfile(userId)
+                .catch { error ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        errorMessage = error.localizedMessage
+                    )
+                }
+                .collect { profile ->
+                    _uiState.value = _uiState.value.copy(
+                        userProfile = profile ?: UserProfile(
+                            userId = userId,
+                            fullName = authRepository.currentUser?.displayName ?: "User",
+                            email = authRepository.currentUser?.email
+                        ),
+                        isLoading = false
+                    )
+                }
+        }
+    }
+
+    fun updateProfile(
+        fullName: String,
+        phone: String,
+        age: Int?,
+        gender: String,
+        bloodGroup: String,
+        allergies: String,
+        emergencyContact: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSaving = true, errorMessage = null)
+            val updated = UserProfile(
+                userId = userId,
+                fullName = fullName,
+                email = authRepository.currentUser?.email,
+                phoneNumber = phone.ifBlank { null },
+                age = age,
+                gender = gender.ifBlank { null },
+                bloodGroup = bloodGroup.ifBlank { null },
+                allergies = allergies.ifBlank { null },
+                emergencyContact = emergencyContact.ifBlank { null },
+                createdAt = _uiState.value.userProfile?.createdAt
+            )
+
+            try {
+                firestoreRepository.saveUserProfile(updated)
+                _uiState.value = _uiState.value.copy(isSaving = false, saveSuccess = true)
+                onSuccess()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isSaving = false,
+                    errorMessage = e.localizedMessage ?: "Failed to update profile."
+                )
+            }
+        }
+    }
+
+    fun clearStatus() {
+        _uiState.value = _uiState.value.copy(errorMessage = null, saveSuccess = false)
+    }
+
+    fun signOut(onComplete: () -> Unit) {
+        authRepository.signOut(viewModelScope, onComplete)
+    }
+}

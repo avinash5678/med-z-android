@@ -1,0 +1,6 @@
+{
+  "name": "Med Z",
+  "description": "AI-powered personal healthcare companion for health tracking, prescription analysis, medicine discovery, and lab tests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
