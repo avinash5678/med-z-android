@@ -51,6 +51,10 @@ service cloud.firestore {
              (!('steps' in data) || data.steps == null || (data.steps is int && data.steps >= 0 && data.steps <= 100000)) &&
              (!('waterMl' in data) || data.waterMl == null || (data.waterMl is int && data.waterMl >= 0 && data.waterMl <= 15000)) &&
              (!('weightKg' in data) || data.weightKg == null || (data.weightKg is number && data.weightKg >= 1 && data.weightKg <= 500)) &&
+             (!('source' in data) || data.source == null || (data.source is string && data.source.size() <= 40)) &&
+             (!('sourceDevice' in data) || data.sourceDevice == null || (data.sourceDevice is string && data.sourceDevice.size() <= 100)) &&
+             (!('recordedAtMs' in data) || data.recordedAtMs == null || (data.recordedAtMs is int && data.recordedAtMs >= 0)) &&
+             (!('externalId' in data) || data.externalId == null || (data.externalId is string && data.externalId.size() <= 128)) &&
              (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
 

@@ -3,9 +3,10 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.HealthMetric
-import com.example.data.repository.FirestoreRepository
+import com.example.data.repository.HealthDataRepository
 import com.example.data.repository.HealthStore
 import com.example.data.repository.SharedHealthState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +25,7 @@ data class HealthUiControls(
 
 class HealthViewModel(
     private val userId: String,
-    private val firestoreRepository: FirestoreRepository,
+    private val firestoreRepository: HealthDataRepository,
     private val healthStore: HealthStore
 ) : ViewModel() {
 
@@ -51,6 +52,7 @@ class HealthViewModel(
             steps = null,
             waterMl = null,
             weightKg = null,
+            source = com.example.data.model.MetricSource.PULSE_TIMER,
             onSuccess = onSuccess
         )
     }
@@ -64,14 +66,16 @@ class HealthViewModel(
         steps: Int?,
         waterMl: Int?,
         weightKg: Double?,
+        source: String = com.example.data.model.MetricSource.MANUAL,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
             _controls.value = _controls.value.copy(isSaving = true, actionError = null)
-            // Store date in UTC yyyy-MM-dd while serverTimestamp stores exact UTC instant
+            val nowMs = System.currentTimeMillis()
+            // Store date in UTC yyyy-MM-dd while recordedAtMs stores exact measurement UTC instant
             val utcDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date())
+            }.format(Date(nowMs))
 
             val metric = HealthMetric(
                 userId = userId,
@@ -83,13 +87,17 @@ class HealthViewModel(
                 sleepHours = sleepHours,
                 steps = steps,
                 waterMl = waterMl,
-                weightKg = weightKg
+                weightKg = weightKg,
+                source = source,
+                recordedAtMs = nowMs
             )
 
             try {
                 firestoreRepository.logMetric(metric)
                 _controls.value = _controls.value.copy(isSaving = false, saveSuccess = true)
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _controls.value = _controls.value.copy(
                     isSaving = false,

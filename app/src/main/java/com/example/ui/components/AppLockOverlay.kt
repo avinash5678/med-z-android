@@ -69,18 +69,30 @@ fun AppLockOverlay(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(colors.bentoSky),
+                    modifier = Modifier.size(68.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
+                    MedZBrandLogo(
+                        size = 64.dp,
+                        cornerRadius = 18.dp,
                         contentDescription = "Med Z Locked",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.testTag("app_lock_brand_logo")
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
 
                 Text(

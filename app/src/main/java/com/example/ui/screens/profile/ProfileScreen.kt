@@ -36,12 +36,14 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
@@ -79,11 +81,11 @@ import com.example.BuildConfig
 import com.example.data.model.UserProfile
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
+import com.example.ui.components.MedZBrandLogo
 import com.example.ui.components.MedZCard
 import com.example.ui.components.MedZSegmentedControl
 import com.example.ui.components.RoundIconButton
 import com.example.ui.components.UserAvatar
-import com.example.ui.theme.MedZDarkMode
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
@@ -99,12 +101,15 @@ fun ProfileScreen(
     viewModel: ProfileViewModel,
     appPreferences: AppPreferences,
     visualTheme: MedZVisualTheme,
-    darkMode: MedZDarkMode,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
-    onSelectDarkMode: (MedZDarkMode) -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit,
     onCallEmergency: (String) -> Unit,
     onOpenEcgRecording: () -> Unit,
+    onOpenSmartwatch: () -> Unit = {},
+    onOpenEmergencyId: () -> Unit = {},
+    isViewingDependent: Boolean = false,
+    onSwitchBackToSelf: () -> Unit = {},
+    watchStatusSummary: String = "Connect watch",
     onSignOutComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -115,8 +120,12 @@ fun ProfileScreen(
     val context = LocalContext.current
     val notifPrefs = remember { context.getSharedPreferences("medz_notification_prefs", Context.MODE_PRIVATE) }
 
-    var medRemindersEnabled by remember { mutableStateOf(notifPrefs.getBoolean("med_reminders", true)) }
-    var vitalsRemindersEnabled by remember { mutableStateOf(notifPrefs.getBoolean("vitals_reminders", true)) }
+    var medRemindersEnabled by remember {
+        mutableStateOf(runCatching { notifPrefs.getBoolean("med_reminders", true) }.getOrDefault(true))
+    }
+    var vitalsRemindersEnabled by remember {
+        mutableStateOf(runCatching { notifPrefs.getBoolean("vitals_reminders", true) }.getOrDefault(true))
+    }
     var showEditSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
@@ -242,7 +251,7 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White),
+                                .background(Color.White),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -275,6 +284,112 @@ fun ProfileScreen(
                 }
             }
 
+            // 3b. Smartwatch & Wearables Sync Shortcut
+            item {
+                MedZCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_smartwatch_card"),
+                    containerColor = colors.bentoMint,
+                    cornerRadius = MedZRadii.card,
+                    onClick = onOpenSmartwatch
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Watch,
+                                contentDescription = "Smartwatch and sync",
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Smartwatch & Sync",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = "$watchStatusSummary • Health Connect & BLE",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Smartwatch settings",
+                            tint = colors.inkPrimary
+                        )
+                    }
+                }
+            }
+
+            // 3c. Offline Emergency Medical ID & QR Card Shortcut
+            item {
+                MedZCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_emergency_id_card"),
+                    containerColor = colors.danger.copy(alpha = 0.12f),
+                    cornerRadius = MedZRadii.card,
+                    onClick = onOpenEmergencyId
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocalHospital,
+                                contentDescription = "Emergency Medical ID",
+                                tint = colors.danger,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Emergency Medical ID & QR",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = "Saved for offline access • Shareable wallet card",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Emergency Medical ID",
+                            tint = colors.danger
+                        )
+                    }
+                }
+            }
+
             // 4. Appearance & Units
             item {
                 SectionLabel("Appearance & Units")
@@ -290,40 +405,16 @@ fun ProfileScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Visual Style",
+                                text = "Theme Accent",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.inkSecondary
                             )
                             MedZSegmentedControl(
-                                options = listOf("Pastel", "Minimal Orange"),
-                                selectedIndex = if (visualTheme == MedZVisualTheme.PASTEL) 0 else 1,
+                                options = listOf("Minimal Orange", "Pastel"),
+                                selectedIndex = if (visualTheme == MedZVisualTheme.MINIMAL_ORANGE) 0 else 1,
                                 onSelect = { idx ->
                                     onSelectVisualTheme(
-                                        if (idx == 0) MedZVisualTheme.PASTEL else MedZVisualTheme.MINIMAL_ORANGE
-                                    )
-                                }
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Dark Mode",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.inkSecondary
-                            )
-                            MedZSegmentedControl(
-                                options = listOf("Auto", "Light", "Dark"),
-                                selectedIndex = when (darkMode) {
-                                    MedZDarkMode.SYSTEM -> 0
-                                    MedZDarkMode.LIGHT -> 1
-                                    MedZDarkMode.DARK -> 2
-                                },
-                                onSelect = { idx ->
-                                    onSelectDarkMode(
-                                        when (idx) {
-                                            0 -> MedZDarkMode.SYSTEM
-                                            1 -> MedZDarkMode.LIGHT
-                                            else -> MedZDarkMode.DARK
-                                        }
+                                        if (idx == 0) MedZVisualTheme.MINIMAL_ORANGE else MedZVisualTheme.PASTEL
                                     )
                                 }
                             )
@@ -411,7 +502,7 @@ fun ProfileScreen(
                     )
                 } else {
                     val dialNumber = emergency.filter { it.isDigit() || it == '+' }.takeIf { it.count(Char::isDigit) >= 7 }
-                    val buttonBg = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White
+                    val buttonBg = Color.White
                     MedZCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = colors.bentoButter,
@@ -734,43 +825,91 @@ fun ProfileScreen(
                         }
                     }
 
-                    MedZCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("delete_account_button"),
-                        containerColor = colors.danger.copy(alpha = if (colors.isDark) 0.16f else 0.08f),
-                        cornerRadius = MedZRadii.card,
-                        onClick = {
-                            deleteConfirmInput = ""
-                            showDeleteAccountDialog = true
-                        }
-                    ) {
-                        Row(
+                    if (!isViewingDependent) {
+                        MedZCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                                .testTag("delete_account_button"),
+                            containerColor = colors.danger.copy(alpha = 0.08f),
+                            cornerRadius = MedZRadii.card,
+                            onClick = {
+                                deleteConfirmInput = ""
+                                showDeleteAccountDialog = true
+                            }
                         ) {
-                            if (controls.isDeletingAccount) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = colors.danger, strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteForever,
-                                    contentDescription = "Delete Account & All Data",
-                                    tint = colors.danger,
-                                    modifier = Modifier.size(20.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                if (controls.isDeletingAccount) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = colors.danger, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteForever,
+                                        contentDescription = "Delete Account & All Data",
+                                        tint = colors.danger,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Delete Account & All Data",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.danger
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Delete Account & All Data",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.danger
-                            )
+                        }
+                    } else {
+                        MedZCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_return_to_self_button"),
+                            containerColor = colors.bentoMint,
+                            cornerRadius = MedZRadii.card,
+                            onClick = onSwitchBackToSelf
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Switch Back to Self Profile",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MedZBrandLogo(
+                        size = 28.dp,
+                        cornerRadius = 8.dp,
+                        modifier = Modifier.testTag("profile_brand_logo")
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Med Z • Personal Health Companion",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.inkMuted
+                    )
                 }
             }
         }
@@ -855,7 +994,7 @@ fun ProfileScreen(
                     color = colors.inkSecondary
                 )
                 Text(
-                    text = "• Medical Disclaimer: Med Z is an informational wellness organizer—not a medical device, diagnostic tool, or substitute for licensed clinical care. Always call 911/112 in an emergency.",
+                    text = "• Medical Disclaimer: Med Z is an informational wellness organizer—not a medical device, diagnostic tool, or substitute for licensed clinical care. Always call 112/108 in an emergency.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )

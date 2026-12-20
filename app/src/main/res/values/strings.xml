@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Med Z</string>
+    <string name="health_connect_rationale_title">Med Z Health Data Access</string>
 </resources>

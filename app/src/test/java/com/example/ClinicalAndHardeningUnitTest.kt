@@ -6,6 +6,7 @@ import com.example.util.ClinicalEvaluator
 import com.example.util.ClinicalReferenceConfig
 import com.example.util.ClinicalSeverity
 import com.example.util.EmergencyDetector
+import com.example.util.ExternalUrlHelper
 import com.example.util.GlucoseUnit
 import com.example.util.UnitConverter
 import com.example.util.VitalsValidator
@@ -179,5 +180,26 @@ class ClinicalAndHardeningUnitTest {
             "Banned demo/sample strings found in source:\n${violations.joinToString("\n")}",
             violations.isEmpty()
         )
+    }
+
+    @Test
+    fun externalUrlHelper_allowsOnlyValidHttpAndHttpsUrls() {
+        assertEquals(
+            "https://www.1mg.com/search/all?name=Dolo%20650",
+            ExternalUrlHelper.sanitizeWebUrl("  https://www.1mg.com/search/all?name=Dolo%20650  ")
+        )
+        assertEquals(
+            "http://example.org/clinic",
+            ExternalUrlHelper.sanitizeWebUrl("http://example.org/clinic")
+        )
+
+        assertNull(ExternalUrlHelper.sanitizeWebUrl(null))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl(""))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("javascript:alert(1)"))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("file:///sdcard/secret.txt"))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("intent://scan/#Intent;end"))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("data:text/html,<script>alert(1)</script>"))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("https:///missing-host"))
+        assertNull(ExternalUrlHelper.sanitizeWebUrl("https://evil.example/a b"))
     }
 }

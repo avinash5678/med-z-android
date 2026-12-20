@@ -248,7 +248,7 @@ fun DotBarChart(
             labels.forEachIndexed { idx, label ->
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = if (idx == labels.size - 2) FontWeight.Bold else FontWeight.Medium,
                     color = if (idx == labels.size - 2) colors.inkPrimary else colors.inkMuted
                 )
@@ -344,7 +344,7 @@ fun CircularProgressRing(
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
-    val trackColor = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.85f)
+    val trackColor = Color.White.copy(alpha = 0.85f)
 
     Box(
         modifier = modifier

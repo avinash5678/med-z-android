@@ -5,6 +5,12 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,74 +22,78 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.model.ChatMessage
-import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
-import com.example.ui.components.MedZCard
-import com.example.ui.components.PillChip
-import com.example.ui.components.RoundIconButton
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.AssistantViewModel
 import com.example.util.AppSettingsState
+import com.example.util.AttachableContextItem
+import com.example.util.ContextCategory
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val SuggestedHealthPrompts = listOf(
-    "What is a healthy resting heart rate?",
-    "How to prepare for a fasting lipid panel?",
-    "Explain my blood pressure numbers",
-    "Tips to improve HRV and sleep quality"
+    "Explain my latest lab report",
+    "Check a medication's side effects",
+    "Prepare questions for my doctor visit",
+    "How to improve sleep & HRV"
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssistantScreen(
     viewModel: AssistantViewModel,
@@ -91,15 +101,80 @@ fun AssistantScreen(
     onToggleShareContext: (Boolean) -> Unit,
     onCallEmergency: (String) -> Unit,
     onAttachPrescription: () -> Unit = {},
+    topRightProfileAction: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     val colors = MedZTheme.colors
-    val haptic = LocalHapticFeedback.current
-    var inputText by remember { mutableStateOf("") }
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
     var voiceStatusNotice by remember { mutableStateOf<String?>(null) }
+    var dictatedSignal by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var dictateCounter by remember { mutableIntStateOf(0) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showContextPickerSheet by remember { mutableStateOf(false) }
+
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var composerHeightPx by remember { mutableIntStateOf(0) }
+
     val listState = rememberLazyListState()
+    val nearBottomThresholdPx = remember(density) { with(density) { 60.dp.roundToPx() } }
+
+    // Derived check with zero pixel-by-pixel state churn on parent
+    val isNearBottom by remember(nearBottomThresholdPx) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            if (totalItems == 0) return@derivedStateOf true
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+            if (lastVisible.index < totalItems - 1) return@derivedStateOf false
+            val itemBottom = lastVisible.offset + lastVisible.size
+            (itemBottom - layoutInfo.viewportEndOffset) <= nearBottomThresholdPx
+        }
+    }
+
+    var autoStickToBottom by remember { mutableStateOf(true) }
+
+    // Pause auto-scroll immediately when the user scrolls up; re-enable when returning near bottom
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to isNearBottom }
+            .distinctUntilChanged()
+            .collect { (scrolling, nearBottom) ->
+                if (scrolling && !nearBottom) {
+                    autoStickToBottom = false
+                } else if (nearBottom) {
+                    autoStickToBottom = true
+                }
+            }
+    }
+
+    // Smooth auto-scroll on new messages when user is at bottom
+    LaunchedEffect(state.messages.size, state.isStreaming) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0 && autoStickToBottom) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    // Follow streaming text cleanly ONLY when autoStickToBottom is active
+    LaunchedEffect(viewModel, state.isStreaming) {
+        if (state.isStreaming) {
+            viewModel.streamingText.collect { text ->
+                if (autoStickToBottom && text.isNotEmpty()) {
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) {
+                        listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+                    }
+                }
+            }
+        }
+    }
+
+    val selectedContextItems = state.selectedContextItems
+    val suggestedPrompts = remember(selectedContextItems) {
+        state.dynamicSuggestions.ifEmpty { SuggestedHealthPrompts }
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -109,197 +184,74 @@ fun AssistantScreen(
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
-                inputText = spoken
+                dictateCounter += 1
+                dictatedSignal = dictateCounter to spoken
                 voiceStatusNotice = null
             }
         }
     }
 
-    LaunchedEffect(state.messages.size, state.streamingPartialText.length) {
-        val total = state.messages.size + if (state.isStreaming) 1 else 0
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
-        }
-    }
+    val headerHeightDp = with(density) { headerHeightPx.toDp() }
+    val composerHeightDp = with(density) { composerHeightPx.toDp() }
+    val showScrollToBottomButton = (state.messages.isNotEmpty() || state.isStreaming) && !isNearBottom
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.backgroundBrush)
-            .statusBarsPadding()
-            .imePadding()
     ) {
-        // Editorial Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "Ask Med Z",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.inkPrimary
-                )
-                Text(
-                    text = "AI healthcare companion",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.messages.isNotEmpty()) {
-                    RoundIconButton(
-                        icon = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Clear chat history",
-                        onClick = { showClearDialog = true },
-                        modifier = Modifier.testTag("assistant_clear_history_button")
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(colors.bentoMint),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = "Med Z AI",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        // Opt-In Real Health Context Sharing Pill (OFF by default for privacy)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(MedZRadii.chip))
-                .background(colors.cardSurface)
-                .clickable { onToggleShareContext(!settings.aiShareHealthContext) }
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .testTag("assistant_context_optin_row"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(
-                    imageVector = Icons.Outlined.Shield,
-                    contentDescription = null,
-                    tint = if (settings.aiShareHealthContext) colors.statusGood else colors.inkSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (settings.aiShareHealthContext) {
-                        "Sharing latest vitals & allergies with AI"
-                    } else {
-                        "Health data private (opt-in to share vitals)"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkSecondary
-                )
-            }
-            Switch(
-                checked = settings.aiShareHealthContext,
-                onCheckedChange = onToggleShareContext
-            )
-        }
-
-        // Immediate Emergency Red-Flag Alert Banner
-        if (state.emergencyAlertMessage != null) {
-            MedZCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .testTag("assistant_emergency_banner"),
-                containerColor = colors.danger.copy(alpha = if (colors.isDark) 0.25f else 0.14f),
-                cornerRadius = 20.dp
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = "Emergency alert",
-                            tint = colors.danger,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Possible Emergency Detected",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.danger
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = state.emergencyAlertMessage ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkPrimary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onCallEmergency("911") },
-                            shape = RoundedCornerShape(MedZRadii.chip),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.danger,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Call 911 / Emergency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(onClick = { viewModel.dismissEmergencyBanner() }) {
-                            Text("Dismiss", color = colors.inkSecondary)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Chat Feed
+        // 1. Full-bleed LazyColumn gliding cleanly behind translucent top header and floating pill composer
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .testTag("assistant_messages_list"),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = (headerHeightDp + 12.dp).coerceAtLeast(88.dp),
+                bottom = (composerHeightDp + 16.dp).coerceAtLeast(180.dp)
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (state.emergencyAlertMessage != null) {
+                item(key = "emergency_banner", contentType = "emergency") {
+                    AssistantEmergencyCard(
+                        message = state.emergencyAlertMessage ?: "",
+                        onCallEmergency = { onCallEmergency("112") },
+                        onDismiss = { viewModel.dismissEmergencyBanner() }
+                    )
+                }
+            }
+
             if (state.messages.isEmpty() && !state.isStreaming) {
-                item {
-                    EmptyStateCard(
-                        title = "How can I help with your health today?",
-                        subtitle = "Ask about symptoms, lab test preparation, medications, or heart vitals.",
-                        showIllustration = true
+                item(key = "empty_state", contentType = "empty") {
+                    AssistantEmptyState(
+                        suggestions = suggestedPrompts,
+                        onSelectPrompt = { prompt ->
+                            autoStickToBottom = true
+                            viewModel.sendMessage(prompt)
+                        }
                     )
                 }
             } else {
-                items(state.messages, key = { it.id.ifBlank { it.hashCode() } }) { msg ->
-                    ChatBubble(message = msg)
+                items(
+                    items = state.messages,
+                    key = { it.stableId },
+                    contentType = { if (it.isUser) "user" else "model" }
+                ) { msg ->
+                    ImmutableMessageBubble(message = msg)
                 }
             }
 
             if (state.isStreaming) {
-                item {
-                    StreamingBubble(partialText = state.streamingPartialText)
+                item(key = "streaming_assistant_row", contentType = "streaming") {
+                    StreamingAssistantRow(streamingTextFlow = viewModel.streamingText)
                 }
             }
 
             if (state.errorMessage != null) {
-                item {
+                item(key = "error_retry", contentType = "error") {
                     ErrorRetryCard(
                         message = state.errorMessage ?: "Unable to reach Med Z AI.",
                         onRetry = { viewModel.clearError() }
@@ -308,7 +260,7 @@ fun AssistantScreen(
             }
 
             if (voiceStatusNotice != null) {
-                item {
+                item(key = "voice_notice", contentType = "notice") {
                     Text(
                         text = voiceStatusNotice!!,
                         style = MaterialTheme.typography.labelSmall,
@@ -319,126 +271,111 @@ fun AssistantScreen(
             }
         }
 
-        // Suggested Prompt Chips
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // 2. Sticky Frosted-Glass iOS Top Header
+        AssistantIosHeader(
+            hasMessages = state.messages.isNotEmpty(),
+            attachedCount = selectedContextItems.size,
+            isStreaming = state.isStreaming,
+            onOpenContextPicker = { showContextPickerSheet = true },
+            onClearChat = { showClearDialog = true },
+            topRightProfileAction = topRightProfileAction,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerHeightPx = it.height }
+        )
+
+        // 3. Sleek Floating Circular "↓" Scroll-to-Bottom Button (GPU-only scale + fade)
+        AnimatedVisibility(
+            visible = showScrollToBottomButton,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = composerHeightDp + 12.dp)
         ) {
-            items(SuggestedHealthPrompts) { prompt ->
-                PillChip(
-                    label = prompt,
-                    selected = false,
-                    onClick = {
-                        if (!state.isStreaming) {
-                            viewModel.sendMessage(prompt)
+            Surface(
+                shape = CircleShape,
+                color = colors.cardSurface.copy(alpha = 0.96f),
+                border = BorderStroke(0.75.dp, colors.divider),
+                tonalElevation = 2.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        autoStickToBottom = true
+                        scope.launch {
+                            val total = listState.layoutInfo.totalItemsCount
+                            if (total > 0) {
+                                listState.animateScrollToItem(total - 1)
+                            }
                         }
                     }
-                )
-            }
-        }
-
-        // Rounded Composer Row (Attachment + Text Field + Mic + Send)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            RoundIconButton(
-                icon = Icons.Outlined.AttachFile,
-                contentDescription = "Scan or attach prescription",
-                onClick = onAttachPrescription,
-                size = 44.dp,
-                modifier = Modifier.testTag("assistant_attach_button")
-            )
-
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = {
-                    Text(
-                        text = "Ask a health question...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkMuted
+                    .testTag("assistant_scroll_to_bottom_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDownward,
+                        contentDescription = "Scroll to latest message",
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(20.dp)
                     )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("assistant_message_input"),
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.cardSurface,
-                    unfocusedContainerColor = colors.cardSurface,
-                    focusedBorderColor = colors.accent,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = colors.inkPrimary,
-                    unfocusedTextColor = colors.inkPrimary
-                ),
-                singleLine = false,
-                maxLines = 3
-            )
-
-            if (inputText.isBlank()) {
-                RoundIconButton(
-                    icon = Icons.Outlined.Mic,
-                    contentDescription = "Voice input",
-                    onClick = {
-                        try {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                )
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Med Z...")
-                            }
-                            speechLauncher.launch(intent)
-                        } catch (e: Exception) {
-                            voiceStatusNotice = "Voice dictation is unavailable on this device."
-                        }
-                    },
-                    size = 44.dp,
-                    modifier = Modifier.testTag("assistant_mic_button")
-                )
-            } else {
-                RoundIconButton(
-                    icon = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = "Send message",
-                    onClick = {
-                        if (inputText.isNotBlank() && !state.isStreaming) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val query = inputText.trim()
-                            inputText = ""
-                            viewModel.sendMessage(query)
-                        }
-                    },
-                    containerColor = colors.tabActiveBg,
-                    iconTint = colors.tabActiveIcon,
-                    size = 44.dp,
-                    modifier = Modifier.testTag("assistant_send_button")
-                )
+                }
             }
         }
 
-        // Thin Disclaimer Footer + Space for Floating Pill Tab Bar
-        Text(
-            text = "For educational information only — not medical advice. Call 911/112 in emergencies.",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.inkMuted,
-            textAlign = TextAlign.Center,
+        // 4. Isolated Floating iOS Pill Composer (typing NEVER recomposes LazyColumn!)
+        AssistantFloatingComposer(
+            isStreaming = state.isStreaming,
+            selectedContextItems = selectedContextItems,
+            suggestedPrompts = suggestedPrompts,
+            showSuggestionsRow = state.messages.isNotEmpty() || selectedContextItems.isNotEmpty(),
+            dictatedTextSignal = dictatedSignal,
+            onOpenContextPicker = { showContextPickerSheet = true },
+            onRemoveContextItem = viewModel::removeContextItem,
+            onAttachPrescription = onAttachPrescription,
+            onLaunchVoiceDictation = {
+                try {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(
+                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                        )
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Med Z...")
+                    }
+                    speechLauncher.launch(intent)
+                } catch (_: Exception) {
+                    voiceStatusNotice = "Voice dictation is unavailable on this device."
+                }
+            },
+            onSendMessage = { prompt ->
+                autoStickToBottom = true
+                viewModel.sendMessage(prompt)
+            },
+            onStopGeneration = { viewModel.stopGeneration() },
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 96.dp)
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { composerHeightPx = it.height }
+        )
+    }
+
+    if (showContextPickerSheet) {
+        ContextPickerBottomSheet(
+            availableItems = state.availableContextItems,
+            selectedIds = state.selectedContextIds,
+            onToggleItem = viewModel::toggleContextItem,
+            onClearAll = viewModel::clearSelectedContext,
+            onDismiss = { showContextPickerSheet = false }
         )
     }
 
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear Chat History?") },
-            text = { Text("This permanently deletes all saved Ask Med Z messages from your account.") },
+            title = { Text("Start New Chat?") },
+            text = { Text("This clears all saved Ask Med Z messages for this profile.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -446,7 +383,7 @@ fun AssistantScreen(
                         viewModel.clearChatHistory()
                     }
                 ) {
-                    Text("Delete All", color = colors.danger, fontWeight = FontWeight.Bold)
+                    Text("Clear Chat", color = colors.danger, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -458,67 +395,170 @@ fun AssistantScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatBubble(message: ChatMessage) {
+private fun ContextPickerBottomSheet(
+    availableItems: List<AttachableContextItem>,
+    selectedIds: Set<String>,
+    onToggleItem: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val colors = MedZTheme.colors
-    val isUser = message.role == "user"
+    val grouped = remember(availableItems) { availableItems.groupBy { it.category } }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface
     ) {
-        MedZCard(
-            modifier = Modifier.widthIn(max = 310.dp),
-            containerColor = if (isUser) colors.tabActiveBg else colors.cardSurface,
-            cornerRadius = 24.dp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = message.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isUser) colors.tabActiveIcon else colors.inkPrimary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun StreamingBubble(partialText: String) {
-    val colors = MedZTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start
-    ) {
-        MedZCard(
-            modifier = Modifier.widthIn(max = 310.dp),
-            containerColor = colors.cardSurface,
-            cornerRadius = 24.dp
-        ) {
-            if (partialText.isBlank()) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = colors.accent,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Med Z is thinking...",
+                        text = "Attach Health Context",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.inkPrimary
+                    )
+                    Text(
+                        text = "Select real records from your vault to share with this message only.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary
                     )
                 }
-            } else {
+                if (selectedIds.isNotEmpty()) {
+                    TextButton(onClick = onClearAll) {
+                        Text("Clear", color = colors.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            ContextCategory.entries.forEach { category ->
+                val items = grouped[category].orEmpty()
+                val icon = categoryIcon(category)
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = category.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
+                    }
+
+                    if (items.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.iconButtonBg.copy(alpha = 0.55f))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = category.emptyHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkMuted
+                            )
+                        }
+                    } else {
+                        items.forEach { item ->
+                            val isSelected = item.id in selectedIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (isSelected) colors.accent.copy(alpha = 0.14f)
+                                        else colors.iconButtonBg.copy(alpha = 0.7f)
+                                    )
+                                    .clickable { onToggleItem(item.id) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("context_picker_item_${item.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                    tint = if (isSelected) colors.accent else colors.inkSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.chipLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.inkPrimary
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.inkSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = colors.divider)
+
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(MedZRadii.chip),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.tabActiveBg,
+                    contentColor = colors.tabActiveIcon
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("context_picker_done_button")
+            ) {
                 Text(
-                    text = partialText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkPrimary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    text = if (selectedIds.isEmpty()) "Done (Keep Private)" else "Attach ${selectedIds.size} Item${if (selectedIds.size == 1) "" else "s"}",
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
     }
+}
+
+private fun categoryIcon(category: ContextCategory): ImageVector = when (category) {
+    ContextCategory.LAB_REPORTS -> Icons.Outlined.Description
+    ContextCategory.MEDICATIONS -> Icons.Outlined.Medication
+    ContextCategory.VITALS_7D -> Icons.Outlined.MonitorHeart
+    ContextCategory.SYMPTOMS_7D -> Icons.Outlined.Mood
 }

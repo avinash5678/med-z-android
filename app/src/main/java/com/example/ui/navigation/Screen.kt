@@ -26,25 +26,25 @@ sealed class Screen(
         unselectedIcon = Icons.Outlined.Home
     )
 
-    data object Assistant : Screen(
-        route = "assistant",
-        title = "Ask Med Z",
-        selectedIcon = Icons.Filled.AutoAwesome,
-        unselectedIcon = Icons.Outlined.AutoAwesome
-    )
-
     data object Health : Screen(
         route = "health",
-        title = "Health",
+        title = "Track",
         selectedIcon = Icons.Filled.MonitorHeart,
         unselectedIcon = Icons.Outlined.MonitorHeart
     )
 
     data object Records : Screen(
         route = "records",
-        title = "Records",
+        title = "Vault",
         selectedIcon = Icons.Filled.FolderShared,
         unselectedIcon = Icons.Outlined.FolderShared
+    )
+
+    data object Assistant : Screen(
+        route = "assistant",
+        title = "Ask AI",
+        selectedIcon = Icons.Filled.AutoAwesome,
+        unselectedIcon = Icons.Outlined.AutoAwesome
     )
 
     data object Profile : Screen(
@@ -52,6 +52,11 @@ sealed class Screen(
         title = "Profile",
         selectedIcon = Icons.Filled.Person,
         unselectedIcon = Icons.Outlined.Person
+    )
+
+    data object EmergencyId : Screen(
+        route = "emergency_id",
+        title = "Emergency ID"
     )
 
     data object EcgRecording : Screen(
@@ -78,12 +83,16 @@ sealed class Screen(
         route = "lab_test_discovery",
         title = "Lab Tests"
     )
+
+    data object Smartwatch : Screen(
+        route = "smartwatch",
+        title = "Smartwatch"
+    )
 }
 
 val BottomNavItems = listOf(
     Screen.Home,
-    Screen.Assistant,
     Screen.Health,
     Screen.Records,
-    Screen.Profile
+    Screen.Assistant
 )

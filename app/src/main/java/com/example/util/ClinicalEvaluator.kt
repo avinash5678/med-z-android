@@ -175,8 +175,8 @@ object ClinicalEvaluator {
     fun buildTimeOfDayBuckets(metrics: List<HealthMetric>, bucketCount: Int = 18): List<Float> {
         val hrs = metrics.mapNotNull { m ->
             val hr = m.heartRate ?: return@mapNotNull null
-            val ts = m.createdAt?.toDate() ?: return@mapNotNull null
-            val cal = Calendar.getInstance().apply { time = ts }
+            val tsMs = m.effectiveRecordedAtMs.takeIf { it > 0L } ?: return@mapNotNull null
+            val cal = Calendar.getInstance().apply { timeInMillis = tsMs }
             val hour = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
             hour to hr
         }
@@ -205,19 +205,24 @@ object ClinicalEvaluator {
         val cutoffMillis = nowMillis - days * 24L * 60L * 60L * 1000L
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         return metrics.filter { m ->
-            val ts = m.createdAt?.toDate()?.time
+            val ts = m.effectiveRecordedAtMs.takeIf { it > 0L }
             if (ts != null) {
                 ts >= cutoffMillis
             } else {
                 val parsed = runCatching { fmt.parse(m.date)?.time }.getOrNull()
                 parsed != null && parsed >= cutoffMillis
             }
-        }
+        }.sortedByDescending { it.effectiveRecordedAtMs }
     }
 
-    fun relativeTimeLabel(timestamp: Timestamp?, fallbackDate: String = "", nowMillis: Long = System.currentTimeMillis()): String {
-        val ts = timestamp?.toDate()?.time ?: return if (fallbackDate.isNotBlank()) fallbackDate else ""
-        val diffMs = (nowMillis - ts).coerceAtLeast(0L)
+    fun relativeTimeLabel(metric: HealthMetric, nowMillis: Long = System.currentTimeMillis()): String {
+        val ms = metric.effectiveRecordedAtMs
+        return if (ms > 0L) relativeTimeLabel(ms, nowMillis) else relativeTimeLabel(metric.createdAt, metric.date, nowMillis)
+    }
+
+    fun relativeTimeLabel(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (epochMillis <= 0L) return ""
+        val diffMs = (nowMillis - epochMillis).coerceAtLeast(0L)
         val minutes = diffMs / 60_000L
         val hours = minutes / 60L
         val days = hours / 24L
@@ -226,8 +231,13 @@ object ClinicalEvaluator {
             minutes < 60 -> "${minutes}m ago"
             hours < 24 -> "${hours}h ago"
             days < 7 -> "${days}d ago"
-            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ts))
+            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMillis))
         }
+    }
+
+    fun relativeTimeLabel(timestamp: Timestamp?, fallbackDate: String = "", nowMillis: Long = System.currentTimeMillis()): String {
+        val ts = timestamp?.toDate()?.time ?: return if (fallbackDate.isNotBlank()) fallbackDate else ""
+        return relativeTimeLabel(ts, nowMillis)
     }
 
     /**
@@ -237,8 +247,8 @@ object ClinicalEvaluator {
         if (metrics.isEmpty()) return 0
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val loggedDates = metrics.mapNotNull { m ->
-            val ts = m.createdAt?.toDate()
-            if (ts != null) fmt.format(ts) else m.date.takeIf { it.isNotBlank() }
+            val tsMs = m.effectiveRecordedAtMs.takeIf { it > 0L }
+            if (tsMs != null) fmt.format(Date(tsMs)) else m.date.takeIf { it.isNotBlank() }
         }.toSet()
 
         if (loggedDates.isEmpty()) return 0

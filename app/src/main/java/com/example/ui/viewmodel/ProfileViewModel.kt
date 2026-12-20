@@ -4,10 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.UserProfile
 import com.example.data.repository.AuthRepository
-import com.example.data.repository.FirestoreRepository
+import com.example.data.repository.HealthDataRepository
 import com.example.data.repository.HealthStore
 import com.example.data.repository.SharedHealthState
 import com.example.util.AppPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +23,7 @@ data class ProfileUiControls(
 
 class ProfileViewModel(
     private val userId: String,
-    private val firestoreRepository: FirestoreRepository,
+    private val firestoreRepository: HealthDataRepository,
     private val authRepository: AuthRepository,
     private val healthStore: HealthStore,
     private val appPreferences: AppPreferences
@@ -67,6 +68,8 @@ class ProfileViewModel(
                 firestoreRepository.saveUserProfile(updated)
                 _controls.value = _controls.value.copy(isSaving = false, saveSuccess = true)
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _controls.value = _controls.value.copy(
                     isSaving = false,
@@ -88,6 +91,8 @@ class ProfileViewModel(
                     _controls.value = _controls.value.copy(isDeletingAccount = false)
                     onComplete()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _controls.value = _controls.value.copy(
                     isDeletingAccount = false,

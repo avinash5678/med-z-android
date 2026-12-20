@@ -1,9 +1,7 @@
 package com.example.ui.theme
 
 import android.content.Context
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,14 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class MedZVisualTheme(val label: String) {
-    PASTEL("Pastel"),
-    MINIMAL_ORANGE("Minimal Orange")
-}
-
-enum class MedZDarkMode(val label: String) {
-    SYSTEM("Auto"),
-    LIGHT("Light"),
-    DARK("Dark")
+    MINIMAL_ORANGE("Minimal Orange"),
+    PASTEL("Pastel")
 }
 
 object MedZSpacing {
@@ -47,7 +39,6 @@ object MedZRadii {
 @Immutable
 data class MedZPalette(
     val visualTheme: MedZVisualTheme,
-    val isDark: Boolean,
     val canvasTop: Color,
     val canvasBottom: Color,
     val cardSurface: Color,
@@ -77,123 +68,63 @@ data class MedZPalette(
         get() = Brush.verticalGradient(listOf(canvasTop, canvasBottom))
 }
 
+private fun minimalOrangeLightPalette() = MedZPalette(
+    visualTheme = MedZVisualTheme.MINIMAL_ORANGE,
+    canvasTop = IosGroupedBg,
+    canvasBottom = IosGroupedBg,
+    cardSurface = IosCardSurface,
+    cardGlass = IosTranslucentWhite,
+    cardNeutral = IosCardSurface,
+    bentoMint = IosCardSurface,
+    bentoSky = IosCardSurface,
+    bentoButter = OrangeSoftLight,
+    bentoGray = IosCardSurface,
+    accent = OrangeAccent,
+    accentSoft = OrangeSoftLight,
+    onAccent = Color.White,
+    inkPrimary = InkBlack,
+    inkSecondary = InkSecondaryLight,
+    inkMuted = InkMutedLight,
+    iconButtonBg = IosPillSurface,
+    tabBarBg = IosTranslucentWhite,
+    tabActiveBg = OrangeAccent,
+    tabActiveIcon = Color.White,
+    tabInactiveIcon = InkSecondaryLight,
+    divider = IosHairlineBorder,
+    danger = ClinicalRed,
+    statusGood = ClinicalGreen,
+    statusCaution = ClinicalAmber
+)
+
 private fun pastelLightPalette() = MedZPalette(
     visualTheme = MedZVisualTheme.PASTEL,
-    isDark = false,
-    canvasTop = PastelCanvas,
-    canvasBottom = PastelCanvas,
-    cardSurface = PastelGray,
-    cardGlass = Color(0xEBF7F7F7),
-    cardNeutral = PastelGray,
+    canvasTop = IosGroupedBg,
+    canvasBottom = IosGroupedBg,
+    cardSurface = IosCardSurface,
+    cardGlass = IosTranslucentWhite,
+    cardNeutral = IosCardSurface,
     bentoMint = PastelMint,
     bentoSky = PastelSky,
     bentoButter = PastelButter,
-    bentoGray = PastelGray,
-    accent = OrangeAccent,
-    accentSoft = OrangeSoftLight,
+    bentoGray = IosCardSurface,
+    accent = PastelAccent,
+    accentSoft = PastelSoftLight,
     onAccent = Color.White,
     inkPrimary = InkBlack,
     inkSecondary = InkSecondaryLight,
     inkMuted = InkMutedLight,
-    iconButtonBg = PastelGray,
-    tabBarBg = Color(0xF2FFFFFF),
-    tabActiveBg = InkBlack,
+    iconButtonBg = IosPillSurface,
+    tabBarBg = IosTranslucentWhite,
+    tabActiveBg = PastelAccent,
     tabActiveIcon = Color.White,
-    tabInactiveIcon = InkMutedLight,
-    divider = Color(0xFFEAEAEF),
+    tabInactiveIcon = InkSecondaryLight,
+    divider = IosHairlineBorder,
     danger = ClinicalRed,
     statusGood = ClinicalGreen,
     statusCaution = ClinicalAmber
 )
 
-private fun minimalOrangeLightPalette() = MedZPalette(
-    visualTheme = MedZVisualTheme.MINIMAL_ORANGE,
-    isDark = false,
-    canvasTop = MinimalBgTop,
-    canvasBottom = MinimalBgBottom,
-    cardSurface = MinimalGlassLight,
-    cardGlass = Color(0xD9FFFFFF),
-    cardNeutral = Color(0xE6FFFFFF),
-    bentoMint = Color(0xE6FFFFFF),
-    bentoSky = Color(0xE6FFFFFF),
-    bentoButter = OrangeSoftLight,
-    bentoGray = Color(0xCCFFFFFF),
-    accent = OrangeAccent,
-    accentSoft = OrangeSoftLight,
-    onAccent = Color.White,
-    inkPrimary = InkBlack,
-    inkSecondary = InkSecondaryLight,
-    inkMuted = InkMutedLight,
-    iconButtonBg = Color(0xE6FFFFFF),
-    tabBarBg = Color(0xEDFFFFFF),
-    tabActiveBg = InkBlack,
-    tabActiveIcon = Color.White,
-    tabInactiveIcon = InkMutedLight,
-    divider = Color(0xFFE0E0E5),
-    danger = ClinicalRed,
-    statusGood = ClinicalGreen,
-    statusCaution = ClinicalAmber
-)
-
-private fun pastelDarkPalette() = MedZPalette(
-    visualTheme = MedZVisualTheme.PASTEL,
-    isDark = true,
-    canvasTop = TrueBlack,
-    canvasBottom = TrueBlack,
-    cardSurface = DarkCard,
-    cardGlass = Color(0xE61C1C1E),
-    cardNeutral = DarkCard,
-    bentoMint = PastelMintDark,
-    bentoSky = PastelSkyDark,
-    bentoButter = PastelButterDark,
-    bentoGray = DarkCard,
-    accent = OrangeAccentDark,
-    accentSoft = OrangeSoftDark,
-    onAccent = Color.White,
-    inkPrimary = InkWhite,
-    inkSecondary = InkSecondaryDark,
-    inkMuted = InkMutedDark,
-    iconButtonBg = DarkCard,
-    tabBarBg = Color(0xEB1C1C1E),
-    tabActiveBg = InkWhite,
-    tabActiveIcon = InkBlack,
-    tabInactiveIcon = InkMutedDark,
-    divider = Color(0xFF2C2C2E),
-    danger = ClinicalRedDark,
-    statusGood = ClinicalGreenDark,
-    statusCaution = Color(0xFFFBBF24)
-)
-
-private fun minimalOrangeDarkPalette() = MedZPalette(
-    visualTheme = MedZVisualTheme.MINIMAL_ORANGE,
-    isDark = true,
-    canvasTop = TrueBlack,
-    canvasBottom = DarkBgBottom,
-    cardSurface = DarkCard,
-    cardGlass = Color(0xE61C1C1E),
-    cardNeutral = DarkCard,
-    bentoMint = DarkCard,
-    bentoSky = DarkCard,
-    bentoButter = OrangeSoftDark,
-    bentoGray = DarkCardElevated,
-    accent = OrangeAccentDark,
-    accentSoft = OrangeSoftDark,
-    onAccent = Color.White,
-    inkPrimary = InkWhite,
-    inkSecondary = InkSecondaryDark,
-    inkMuted = InkMutedDark,
-    iconButtonBg = DarkCard,
-    tabBarBg = Color(0xEB1C1C1E),
-    tabActiveBg = InkWhite,
-    tabActiveIcon = InkBlack,
-    tabInactiveIcon = InkMutedDark,
-    divider = Color(0xFF2C2C2E),
-    danger = ClinicalRedDark,
-    statusGood = ClinicalGreenDark,
-    statusCaution = Color(0xFFFBBF24)
-)
-
-val LocalMedZColors = staticCompositionLocalOf { pastelLightPalette() }
+val LocalMedZColors = staticCompositionLocalOf { minimalOrangeLightPalette() }
 
 object MedZTheme {
     val colors: MedZPalette
@@ -205,107 +136,78 @@ object MedZTheme {
 class ThemePreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("medz_theme_prefs", Context.MODE_PRIVATE)
 
-    private val _visualTheme = MutableStateFlow(readVisualTheme())
+    private val _visualTheme = MutableStateFlow(migrateAndReadVisualTheme())
     val visualTheme: StateFlow<MedZVisualTheme> = _visualTheme.asStateFlow()
 
-    private val _darkMode = MutableStateFlow(readDarkMode())
-    val darkMode: StateFlow<MedZDarkMode> = _darkMode.asStateFlow()
-
-    private fun readVisualTheme(): MedZVisualTheme {
-        val raw = prefs.getString("visual_theme", MedZVisualTheme.PASTEL.name)
-        return MedZVisualTheme.entries.firstOrNull { it.name == raw } ?: MedZVisualTheme.PASTEL
-    }
-
-    private fun readDarkMode(): MedZDarkMode {
-        val raw = prefs.getString("dark_mode", MedZDarkMode.SYSTEM.name)
-        return MedZDarkMode.entries.firstOrNull { it.name == raw } ?: MedZDarkMode.SYSTEM
+    private fun migrateAndReadVisualTheme(): MedZVisualTheme {
+        val raw = prefs.getString("visual_theme", null)
+        val normalized = raw?.trim()?.lowercase()
+        val resolved = when (normalized) {
+            "pastel" -> MedZVisualTheme.PASTEL
+            "minimal_orange", "minimal-orange", "dark", null, "" -> MedZVisualTheme.MINIMAL_ORANGE
+            else -> MedZVisualTheme.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: MedZVisualTheme.MINIMAL_ORANGE
+        }
+        // Clean up any legacy dark_mode key and persist migrated theme
+        if (prefs.contains("dark_mode") || raw != resolved.name) {
+            prefs.edit()
+                .remove("dark_mode")
+                .putString("visual_theme", resolved.name)
+                .apply()
+        }
+        return resolved
     }
 
     fun setVisualTheme(theme: MedZVisualTheme) {
-        prefs.edit().putString("visual_theme", theme.name).apply()
+        prefs.edit()
+            .remove("dark_mode")
+            .putString("visual_theme", theme.name)
+            .apply()
         _visualTheme.value = theme
     }
 
     fun toggleVisualTheme() {
-        val next = if (_visualTheme.value == MedZVisualTheme.PASTEL) {
-            MedZVisualTheme.MINIMAL_ORANGE
-        } else {
+        val next = if (_visualTheme.value == MedZVisualTheme.MINIMAL_ORANGE) {
             MedZVisualTheme.PASTEL
+        } else {
+            MedZVisualTheme.MINIMAL_ORANGE
         }
         setVisualTheme(next)
-    }
-
-    fun setDarkMode(mode: MedZDarkMode) {
-        prefs.edit().putString("dark_mode", mode.name).apply()
-        _darkMode.value = mode
     }
 }
 
 @Composable
 fun MyApplicationTheme(
-    visualTheme: MedZVisualTheme = MedZVisualTheme.PASTEL,
-    darkModePreference: MedZDarkMode = MedZDarkMode.SYSTEM,
-    darkTheme: Boolean = when (darkModePreference) {
-        MedZDarkMode.SYSTEM -> isSystemInDarkTheme()
-        MedZDarkMode.LIGHT -> false
-        MedZDarkMode.DARK -> true
-    },
+    visualTheme: MedZVisualTheme = MedZVisualTheme.MINIMAL_ORANGE,
     content: @Composable () -> Unit
 ) {
-    val palette = when {
-        darkTheme && visualTheme == MedZVisualTheme.PASTEL -> pastelDarkPalette()
-        darkTheme && visualTheme == MedZVisualTheme.MINIMAL_ORANGE -> minimalOrangeDarkPalette()
-        visualTheme == MedZVisualTheme.PASTEL -> pastelLightPalette()
-        else -> minimalOrangeLightPalette()
+    val palette = when (visualTheme) {
+        MedZVisualTheme.MINIMAL_ORANGE -> minimalOrangeLightPalette()
+        MedZVisualTheme.PASTEL -> pastelLightPalette()
     }
 
-    val colorScheme = if (darkTheme) {
-        darkColorScheme(
-            primary = palette.accent,
-            onPrimary = palette.onAccent,
-            primaryContainer = palette.accentSoft,
-            onPrimaryContainer = palette.inkPrimary,
-            secondary = palette.bentoMint,
-            onSecondary = palette.inkPrimary,
-            secondaryContainer = palette.bentoSky,
-            onSecondaryContainer = palette.inkPrimary,
-            tertiary = palette.bentoButter,
-            background = palette.canvasTop,
-            onBackground = palette.inkPrimary,
-            surface = palette.cardSurface,
-            onSurface = palette.inkPrimary,
-            surfaceVariant = DarkCardElevated,
-            onSurfaceVariant = palette.inkSecondary,
-            outline = palette.divider,
-            error = palette.danger,
-            onError = Color.White,
-            errorContainer = Color(0xFF451212),
-            onErrorContainer = Color(0xFFFCA5A5)
-        )
-    } else {
-        lightColorScheme(
-            primary = palette.accent,
-            onPrimary = palette.onAccent,
-            primaryContainer = palette.accentSoft,
-            onPrimaryContainer = palette.inkPrimary,
-            secondary = palette.bentoMint,
-            onSecondary = palette.inkPrimary,
-            secondaryContainer = palette.bentoSky,
-            onSecondaryContainer = palette.inkPrimary,
-            tertiary = palette.bentoButter,
-            background = palette.canvasTop,
-            onBackground = palette.inkPrimary,
-            surface = palette.cardSurface,
-            onSurface = palette.inkPrimary,
-            surfaceVariant = PastelGray,
-            onSurfaceVariant = palette.inkSecondary,
-            outline = palette.divider,
-            error = palette.danger,
-            onError = Color.White,
-            errorContainer = Color(0xFFFEE2E2),
-            onErrorContainer = Color(0xFF991B1B)
-        )
-    }
+    val colorScheme = lightColorScheme(
+        primary = palette.accent,
+        onPrimary = palette.onAccent,
+        primaryContainer = palette.accentSoft,
+        onPrimaryContainer = palette.inkPrimary,
+        secondary = palette.bentoMint,
+        onSecondary = palette.inkPrimary,
+        secondaryContainer = palette.bentoSky,
+        onSecondaryContainer = palette.inkPrimary,
+        tertiary = palette.bentoButter,
+        background = palette.canvasTop,
+        onBackground = palette.inkPrimary,
+        surface = palette.cardSurface,
+        onSurface = palette.inkPrimary,
+        surfaceVariant = IosPillSurface,
+        onSurfaceVariant = palette.inkSecondary,
+        outline = IosHairlineBorder,
+        error = palette.danger,
+        onError = Color.White,
+        errorContainer = Color(0xFFFEE2E2),
+        onErrorContainer = Color(0xFF991B1B)
+    )
 
     CompositionLocalProvider(LocalMedZColors provides palette) {
         MaterialTheme(

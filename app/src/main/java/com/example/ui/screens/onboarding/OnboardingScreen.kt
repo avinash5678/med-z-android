@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.MedZBrandLogo
 import com.example.ui.components.MedZCard
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
@@ -84,12 +84,23 @@ fun OnboardingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Outlined.HealthAndSafety,
-                contentDescription = "Med Z Setup",
-                tint = colors.accent,
-                modifier = Modifier.size(32.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MedZBrandLogo(
+                    size = 40.dp,
+                    cornerRadius = 11.dp,
+                    contentDescription = "Med Z Setup",
+                    modifier = Modifier.testTag("onboarding_brand_logo")
+                )
+                Text(
+                    text = "Med Z",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.inkPrimary
+                )
+            }
             TextButton(
                 onClick = onSkip,
                 modifier = Modifier.testTag("onboarding_skip_button")

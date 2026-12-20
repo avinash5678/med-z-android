@@ -11,29 +11,35 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,14 +54,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -79,6 +86,7 @@ fun MedZCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MedZTheme.colors.cardSurface,
     cornerRadius: Dp = MedZRadii.card,
+    border: BorderStroke? = BorderStroke(0.75.dp, MedZTheme.colors.divider),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -87,14 +95,17 @@ fun MedZCard(
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && onClick != null) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "card_scale"
     )
     val shape = RoundedCornerShape(cornerRadius)
 
     Surface(
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .then(
                 if (onClick != null) {
@@ -110,6 +121,7 @@ fun MedZCard(
             ),
         shape = shape,
         color = containerColor,
+        border = border,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -129,7 +141,7 @@ fun BentoTile(
     testTag: String = "bento_${title.lowercase().replace(" ", "_")}"
 ) {
     val colors = MedZTheme.colors
-    val iconCircleBg = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.9f)
+    val iconCircleBg = Color.White.copy(alpha = 0.92f)
 
     MedZCard(
         modifier = modifier.testTag(testTag),
@@ -192,7 +204,7 @@ fun StatTile(
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
-    val badgeBg = if (colors.isDark) Color.White.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.9f)
+    val badgeBg = Color.White.copy(alpha = 0.92f)
 
     MedZCard(
         modifier = modifier.testTag("stat_tile_${label.lowercase().replace(" ", "_")}"),
@@ -228,7 +240,7 @@ fun StatTile(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(MedZRadii.chip))
-                            .background(statusColor.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
+                            .background(statusColor.copy(alpha = 0.14f))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
@@ -253,7 +265,7 @@ fun StatTile(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = colors.inkPrimary,
                     maxLines = 1
@@ -379,44 +391,64 @@ fun MedZSegmentedControl(
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = MedZTheme.colors
+    val count = options.size.coerceAtLeast(1)
+    val density = LocalDensity.current
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(MedZRadii.chip))
             .background(colors.iconButtonBg)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(4.dp)
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val bg by animateColorAsState(
-                targetValue = if (selected) colors.tabActiveBg else Color.Transparent,
-                label = "seg_bg_$index"
-            )
-            val fg by animateColorAsState(
-                targetValue = if (selected) colors.tabActiveIcon else colors.inkSecondary,
-                label = "seg_fg_$index"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(bg)
-                    .clickable(role = Role.Tab) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(index)
-                    }
-                    .padding(vertical = 10.dp, horizontal = 12.dp)
-                    .testTag("segment_${label.lowercase().replace(" ", "_")}"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = fg,
-                    maxLines = 1
+        val segmentWidthDp = maxWidth / count
+        val targetOffsetPx = with(density) { (segmentWidthDp * selectedIndex.coerceIn(0, count - 1)).toPx() }
+        val animatedOffsetPx by animateFloatAsState(
+            targetValue = targetOffsetPx,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "segment_slide_tx"
+        )
+
+        // GPU-accelerated sliding indicator pill
+        Box(
+            modifier = Modifier
+                .width(segmentWidthDp)
+                .height(40.dp)
+                .graphicsLayer { translationX = animatedOffsetPx }
+                .clip(RoundedCornerShape(MedZRadii.chip))
+                .background(colors.tabActiveBg)
+        )
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val fg by animateColorAsState(
+                    targetValue = if (selected) colors.tabActiveIcon else colors.inkSecondary,
+                    animationSpec = tween(durationMillis = 150),
+                    label = "seg_fg_$index"
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(MedZRadii.chip))
+                        .clickable(role = Role.Tab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(index)
+                        }
+                        .testTag("segment_${label.lowercase().replace(" ", "_")}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -427,74 +459,213 @@ fun FloatingPillTabBar(
     items: List<Screen>,
     currentRoute: String?,
     onSelect: (Screen) -> Unit,
+    onQuickActionClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = MedZTheme.colors
+    val leftItems = items.take(2)
+    val rightItems = items.drop(2)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .shadow(
-                    elevation = if (colors.isDark) 16.dp else 18.dp,
+                    elevation = 16.dp,
                     shape = RoundedCornerShape(MedZRadii.tabBar),
-                    ambientColor = Color.Black.copy(alpha = 0.14f),
-                    spotColor = Color.Black.copy(alpha = 0.14f)
+                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                    spotColor = Color.Black.copy(alpha = 0.08f)
                 )
                 .clip(RoundedCornerShape(MedZRadii.tabBar))
                 .background(colors.tabBarBg)
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .border(0.75.dp, colors.divider, RoundedCornerShape(MedZRadii.tabBar))
+                .padding(horizontal = 10.dp, vertical = 7.dp)
                 .testTag("med_z_bottom_navigation"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { screen ->
-                val selected = currentRoute == screen.route
-                val scale by animateFloatAsState(
-                    targetValue = if (selected) 1.0f else 0.94f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                    label = "tab_scale_${screen.route}"
-                )
-                val bg by animateColorAsState(
-                    targetValue = if (selected) colors.tabActiveBg else Color.Transparent,
-                    label = "tab_bg_${screen.route}"
-                )
-                val tint by animateColorAsState(
-                    targetValue = if (selected) colors.tabActiveIcon else colors.tabInactiveIcon,
-                    label = "tab_tint_${screen.route}"
-                )
-                val icon = if (selected) screen.selectedIcon else screen.unselectedIcon
-
-                Box(
-                    modifier = Modifier
-                        .scale(scale)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(bg)
-                        .clickable(role = Role.Tab) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(screen)
-                        }
-                        .testTag("nav_item_${screen.route}")
-                        .semantics { contentDescription = screen.title },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = screen.title,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
+            leftItems.forEach { screen ->
+                FloatingTabPillItem(
+                    screen = screen,
+                    selected = currentRoute == screen.route,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(screen)
                     }
-                }
+                )
             }
+
+            // Center Floating / Raised '+' Quick Action Button
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = colors.accent.copy(alpha = 0.35f),
+                        spotColor = colors.accent.copy(alpha = 0.35f)
+                    )
+                    .clip(CircleShape)
+                    .background(colors.accent)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onQuickActionClick()
+                    }
+                    .testTag("nav_quick_action_button")
+                    .semantics { contentDescription = "Quick Actions" },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Quick Actions",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            rightItems.forEach { screen ->
+                FloatingTabPillItem(
+                    screen = screen,
+                    selected = currentRoute == screen.route,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(screen)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingTabPillItem(
+    screen: Screen,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MedZTheme.colors
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.0f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "tab_scale_${screen.route}"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.tabActiveBg else Color.Transparent,
+        label = "tab_bg_${screen.route}"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) colors.tabActiveIcon else colors.tabInactiveIcon,
+        label = "tab_tint_${screen.route}"
+    )
+    val icon = if (selected) screen.selectedIcon else screen.unselectedIcon
+
+    Column(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(bg)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("nav_item_${screen.route}")
+            .semantics { contentDescription = screen.title },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = screen.title,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = screen.title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = tint,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun MedZNavigationRail(
+    items: List<Screen>,
+    currentRoute: String?,
+    onSelect: (Screen) -> Unit,
+    onQuickActionClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val colors = MedZTheme.colors
+
+    Column(
+        modifier = modifier
+            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 12.dp, vertical = 16.dp)
+            .width(84.dp)
+            .shadow(
+                elevation = 14.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = Color.Black.copy(alpha = 0.08f),
+                spotColor = Color.Black.copy(alpha = 0.08f)
+            )
+            .clip(RoundedCornerShape(28.dp))
+            .background(colors.tabBarBg)
+            .border(0.75.dp, colors.divider, RoundedCornerShape(28.dp))
+            .padding(vertical = 14.dp)
+            .testTag("med_z_navigation_rail"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        MedZBrandLogo(
+            size = 38.dp,
+            cornerRadius = 12.dp,
+            modifier = Modifier.testTag("rail_brand_logo")
+        )
+
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(CircleShape)
+                .background(colors.accent)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onQuickActionClick()
+                }
+                .testTag("rail_quick_action_button")
+                .semantics { contentDescription = "Quick Actions" },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Quick Actions",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+
+        items.forEach { screen ->
+            FloatingTabPillItem(
+                screen = screen,
+                selected = currentRoute == screen.route,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(screen)
+                }
+            )
         }
     }
 }
@@ -508,12 +679,12 @@ fun AnimatedVitalNumber(
 ) {
     val animated by animateIntAsState(
         targetValue = targetValue,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
         label = "vital_count_up"
     )
     Text(
         text = animated.toString(),
-        style = style,
+        style = style.copy(fontFeatureSettings = "tnum"),
         color = color,
         modifier = modifier
     )
@@ -649,8 +820,8 @@ fun SkeletonBox(
         ),
         label = "shimmer_x"
     )
-    val base = if (colors.isDark) Color(0xFF222225) else Color(0xFFECECEF)
-    val highlight = if (colors.isDark) Color(0xFF333338) else Color(0xFFF9F9FB)
+    val base = Color(0xFFECECEF)
+    val highlight = Color(0xFFF9F9FB)
 
     Box(
         modifier = modifier
@@ -703,3 +874,55 @@ fun ErrorRetryCard(
         }
     }
 }
+
+@Composable
+fun SourceBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MedZTheme.colors.iconButtonBg,
+    contentColor: Color = MedZTheme.colors.inkSecondary
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(MedZRadii.chip))
+            .background(containerColor)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag("source_badge_${label.lowercase().replace(" ", "_")}"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun MedZBrandLogo(
+    size: Dp = 40.dp,
+    cornerRadius: Dp = 12.dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = "Med Z Logo"
+) {
+    val colors = MedZTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
+    Image(
+        painter = painterResource(id = R.drawable.ic_med_z_logo),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(Color.White)
+            .border(
+                width = 0.75.dp,
+                color = colors.divider,
+                shape = shape
+            )
+    )
+}
+

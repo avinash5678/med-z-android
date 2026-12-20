@@ -30,7 +30,7 @@ class FirestoreRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
         context.applicationContext.getString(R.string.firestore_database_id)
     )
-) {
+) : HealthDataRepository {
     private val auth = Firebase.auth
 
     private fun requireUserId(): String {
@@ -41,7 +41,7 @@ class FirestoreRepository(
     // -------------------------------------------------------------
     // User Profile
     // -------------------------------------------------------------
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+    override fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         val path = "users/$userId"
         emitAll(
             db.collection("users").document(userId)
@@ -63,7 +63,7 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun saveUserProfile(profile: UserProfile) {
+    override suspend fun saveUserProfile(profile: UserProfile) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid)
         val payload = mapOf(
@@ -93,13 +93,16 @@ class FirestoreRepository(
     // -------------------------------------------------------------
     // Health Metrics
     // -------------------------------------------------------------
-    fun observeMetrics(userId: String): Flow<List<HealthMetric>> = flow {
+    override fun observeMetrics(userId: String): Flow<List<HealthMetric>> = flow {
         val path = "users/$userId/healthMetrics"
         emitAll(
             db.collection("users").document(userId).collection("healthMetrics")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
-                .map { snapshot -> snapshot.toObjects(HealthMetric::class.java) }
+                .map { snapshot ->
+                    snapshot.toObjects(HealthMetric::class.java)
+                        .sortedByDescending { it.effectiveRecordedAtMs }
+                }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -114,7 +117,7 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun logMetric(metric: HealthMetric) {
+    override suspend fun logMetric(metric: HealthMetric) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("healthMetrics").document()
         val payload = mapOf(
@@ -128,6 +131,10 @@ class FirestoreRepository(
             "steps" to metric.steps,
             "waterMl" to metric.waterMl,
             "weightKg" to metric.weightKg,
+            "source" to (metric.source ?: com.example.data.model.MetricSource.MANUAL),
+            "sourceDevice" to metric.sourceDevice?.take(100),
+            "recordedAtMs" to (metric.recordedAtMs ?: System.currentTimeMillis()),
+            "externalId" to metric.externalId?.take(128),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null }
@@ -142,10 +149,64 @@ class FirestoreRepository(
         }
     }
 
+    /**
+     * Upserts a metric keyed deterministically by externalId so repeated smartwatch
+     * syncs update daily aggregates or skip duplicates without breaking createdAt immutability.
+     */
+    override suspend fun upsertMetricByExternalId(metric: HealthMetric): Boolean {
+        val uid = requireUserId()
+        val rawKey = metric.externalId?.takeIf { it.isNotBlank() } ?: run {
+            logMetric(metric)
+            return true
+        }
+        val docId = sanitizeFirestoreDocId(rawKey)
+        val docRef = db.collection("users").document(uid).collection("healthMetrics").document(docId)
+
+        return try {
+            val existing = docRef.get().await()
+            val existingCreatedAt = existing.getTimestamp("createdAt")
+            val payload = mapOf(
+                "userId" to uid,
+                "date" to metric.date,
+                "heartRate" to metric.heartRate,
+                "bloodPressureSys" to metric.bloodPressureSys,
+                "bloodPressureDia" to metric.bloodPressureDia,
+                "bloodSugar" to metric.bloodSugar,
+                "sleepHours" to metric.sleepHours,
+                "steps" to metric.steps,
+                "waterMl" to metric.waterMl,
+                "weightKg" to metric.weightKg,
+                "source" to (metric.source ?: com.example.data.model.MetricSource.HEALTH_CONNECT),
+                "sourceDevice" to metric.sourceDevice?.take(100),
+                "recordedAtMs" to (metric.recordedAtMs ?: System.currentTimeMillis()),
+                "externalId" to rawKey.take(128),
+                "createdAt" to (existingCreatedAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            docRef.set(payload).await()
+            !existing.exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            throw e
+        }
+    }
+
+    private fun sanitizeFirestoreDocId(raw: String): String {
+        val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        if (cleaned.length <= 120 && cleaned.isNotBlank()) return cleaned
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return "sw_${digest.take(40)}"
+    }
+
     // -------------------------------------------------------------
     // Prescriptions
     // -------------------------------------------------------------
-    fun observePrescriptions(userId: String): Flow<List<Prescription>> = flow {
+    override fun observePrescriptions(userId: String): Flow<List<Prescription>> = flow {
         val path = "users/$userId/prescriptions"
         emitAll(
             db.collection("users").document(userId).collection("prescriptions")
@@ -166,7 +227,7 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun addPrescription(prescription: Prescription): String {
+    override suspend fun addPrescription(prescription: Prescription): String {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("prescriptions").document()
         val payload = mapOf(
@@ -176,6 +237,23 @@ class FirestoreRepository(
             "diagnosis" to prescription.diagnosis,
             "notes" to prescription.notes,
             "medicationsSummary" to prescription.medicationsSummary,
+            "medications" to prescription.medications.map { med ->
+                mapOf(
+                    "name" to med.name,
+                    "strength" to med.strength,
+                    "dosage" to med.dosage,
+                    "frequency" to med.frequency,
+                    "duration" to med.duration,
+                    "timing" to med.timing,
+                    "instructions" to med.instructions
+                )
+            },
+            "recommendedLabTests" to prescription.recommendedLabTests.map { test ->
+                mapOf(
+                    "testName" to test.testName,
+                    "notes" to test.notes
+                )
+            },
             "status" to prescription.status,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -192,7 +270,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun updatePrescriptionStatus(prescriptionId: String, status: String) {
+    override suspend fun updatePrescriptionStatus(prescriptionId: String, status: String) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("prescriptions").document(prescriptionId)
         try {
@@ -213,7 +291,7 @@ class FirestoreRepository(
     // -------------------------------------------------------------
     // Appointments
     // -------------------------------------------------------------
-    fun observeAppointments(userId: String): Flow<List<Appointment>> = flow {
+    override fun observeAppointments(userId: String): Flow<List<Appointment>> = flow {
         val path = "users/$userId/appointments"
         emitAll(
             db.collection("users").document(userId).collection("appointments")
@@ -234,7 +312,7 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun bookAppointment(appointment: Appointment) {
+    override suspend fun bookAppointment(appointment: Appointment) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("appointments").document()
         val payload = mapOf(
@@ -261,7 +339,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun cancelAppointment(appointmentId: String) {
+    override suspend fun cancelAppointment(appointmentId: String) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("appointments").document(appointmentId)
         try {
@@ -282,7 +360,7 @@ class FirestoreRepository(
     // -------------------------------------------------------------
     // Health Records
     // -------------------------------------------------------------
-    fun observeRecords(userId: String): Flow<List<HealthRecord>> = flow {
+    override fun observeRecords(userId: String): Flow<List<HealthRecord>> = flow {
         val path = "users/$userId/records"
         emitAll(
             db.collection("users").document(userId).collection("records")
@@ -303,7 +381,7 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun addRecord(record: HealthRecord) {
+    override suspend fun addRecord(record: HealthRecord) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("records").document()
         val payload = mapOf(
@@ -332,7 +410,7 @@ class FirestoreRepository(
     // -------------------------------------------------------------
     // AI Chat Messages
     // -------------------------------------------------------------
-    fun observeChatMessages(userId: String): Flow<List<ChatMessage>> = flow {
+    override fun observeChatMessages(userId: String): Flow<List<ChatMessage>> = flow {
         val path = "users/$userId/chatMessages"
         emitAll(
             db.collection("users").document(userId).collection("chatMessages")
@@ -353,15 +431,17 @@ class FirestoreRepository(
         )
     }
 
-    suspend fun saveChatMessage(message: ChatMessage) {
+    override suspend fun saveChatMessage(message: ChatMessage) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("chatMessages").document()
-        val payload = mapOf(
-            "userId" to uid,
-            "role" to message.role,
-            "content" to message.content,
-            "createdAt" to FieldValue.serverTimestamp()
-        )
+        val payload = buildMap<String, Any> {
+            put("userId", uid)
+            put("role", message.role)
+            put("content", message.content)
+            message.contextSummary?.takeIf { it.isNotBlank() }?.let { put("contextSummary", it) }
+            if (message.contextLabels.isNotEmpty()) put("contextLabels", message.contextLabels)
+            put("createdAt", FieldValue.serverTimestamp())
+        }
 
         try {
             docRef.set(payload).await()
@@ -373,7 +453,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteRecord(recordId: String) {
+    override suspend fun deleteRecord(recordId: String) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("records").document(recordId)
         try {
@@ -386,7 +466,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deletePrescription(prescriptionId: String) {
+    override suspend fun deletePrescription(prescriptionId: String) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("prescriptions").document(prescriptionId)
         try {
@@ -399,7 +479,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteMetric(metricId: String) {
+    override suspend fun deleteMetric(metricId: String) {
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid).collection("healthMetrics").document(metricId)
         try {
@@ -412,7 +492,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun updateAppointment(appointment: Appointment) {
+    override suspend fun updateAppointment(appointment: Appointment) {
         val uid = requireUserId()
         require(appointment.id.isNotBlank()) { "Appointment id is required for update." }
         val docRef = db.collection("users").document(uid).collection("appointments").document(appointment.id)
@@ -438,7 +518,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun clearChatHistory() {
+    override suspend fun clearChatHistory() {
         val uid = requireUserId()
         try {
             val snap = db.collection("users").document(uid).collection("chatMessages").get().await()
@@ -453,7 +533,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteAllUserData() {
+    override suspend fun deleteAllUserData() {
         val uid = requireUserId()
         val userDoc = db.collection("users").document(uid)
         val subcollections = listOf("healthMetrics", "prescriptions", "appointments", "records", "chatMessages")
@@ -473,7 +553,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun purgeLegacySampleDataOnce(context: Context, userId: String) {
+    override suspend fun purgeLegacySampleDataOnce(context: Context, userId: String) {
         SampleDataMigration.purgeLegacySampleDataOnce(context, userId, db)
     }
 }

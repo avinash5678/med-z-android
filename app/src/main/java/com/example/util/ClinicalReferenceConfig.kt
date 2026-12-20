@@ -272,9 +272,15 @@ object EmergencyDetector {
     fun detectEmergency(text: String): String? {
         val lower = text.lowercase()
         val matched = redFlagPhrases.firstOrNull { lower.contains(it) } ?: return null
-        return "Your message mentions \"$matched\". If this is a medical emergency, call emergency services immediately (911 / 112) or seek urgent in-person care."
+        return "Your message mentions \"$matched\". If this is a medical emergency, call emergency services immediately (112 / 108) or seek urgent in-person care."
     }
 }
+
+data class AllergyConflict(
+    val allergyName: String,
+    val matchedDrug: String,
+    val message: String
+)
 
 object AllergyConflictChecker {
     private val crossReactivityGroups = mapOf(
@@ -285,33 +291,62 @@ object AllergyConflictChecker {
         "cephalosporin" to listOf("cephalexin", "ceftriaxone", "cefdinir", "cefuroxime")
     )
 
+    fun formatWarningMessage(allergyName: String): String {
+        val display = allergyName.trim()
+        return "Potential conflict with your listed allergy ($display). Please verify with your doctor or pharmacist before taking."
+    }
+
     /**
      * Checks medication names/summary against the user's real recorded allergies.
-     * Returns a list of matched allergy warnings, or empty if no conflicts detected.
+     * Returns structured conflict objects including the exact allergy name and required banner message.
      */
-    fun findConflicts(medicationText: String, userAllergies: String?): List<String> {
+    fun findDetailedConflicts(medicationText: String, userAllergies: String?): List<AllergyConflict> {
         if (medicationText.isBlank() || userAllergies.isNullOrBlank()) return emptyList()
         val medLower = medicationText.lowercase()
-        val allergyTokens = userAllergies.lowercase()
+        val allergyTokens = userAllergies
             .split(',', ';', '\n')
             .map { it.trim() }
             .filter { it.length >= 3 }
 
-        val warnings = mutableListOf<String>()
-        for (allergy in allergyTokens) {
-            if (medLower.contains(allergy)) {
-                warnings.add("Direct match with recorded allergy: $allergy")
+        val conflicts = mutableListOf<AllergyConflict>()
+        val seenKeys = mutableSetOf<String>()
+        for (rawAllergy in allergyTokens) {
+            val allergyLower = rawAllergy.lowercase()
+            if (medLower.contains(allergyLower)) {
+                if (seenKeys.add(allergyLower)) {
+                    conflicts.add(
+                        AllergyConflict(
+                            allergyName = rawAllergy,
+                            matchedDrug = rawAllergy,
+                            message = formatWarningMessage(rawAllergy)
+                        )
+                    )
+                }
                 continue
             }
             for ((groupKey, drugs) in crossReactivityGroups) {
-                if (allergy.contains(groupKey) || drugs.any { allergy.contains(it) }) {
+                if (allergyLower.contains(groupKey) || drugs.any { allergyLower.contains(it) }) {
                     val matchedDrug = drugs.firstOrNull { medLower.contains(it) }
-                    if (matchedDrug != null) {
-                        warnings.add("Possible allergy conflict: $matchedDrug (recorded allergy: $allergy)")
+                    if (matchedDrug != null && seenKeys.add(allergyLower)) {
+                        conflicts.add(
+                            AllergyConflict(
+                                allergyName = rawAllergy,
+                                matchedDrug = matchedDrug,
+                                message = formatWarningMessage(rawAllergy)
+                            )
+                        )
+                        break
                     }
                 }
             }
         }
-        return warnings.distinct()
+        return conflicts
     }
+
+    /**
+     * Checks medication names/summary against the user's real recorded allergies.
+     * Returns a list of matched allergy warnings, or empty if no conflicts detected.
+     */
+    fun findConflicts(medicationText: String, userAllergies: String?): List<String> =
+        findDetailedConflicts(medicationText, userAllergies).map { it.message }
 }

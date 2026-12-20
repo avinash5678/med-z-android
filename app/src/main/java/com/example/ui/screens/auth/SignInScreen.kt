@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.components.MedZBrandLogo
 import com.example.ui.components.MedZCard
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
@@ -97,13 +98,30 @@ fun SignInScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                Text(
-                    text = "Med Z",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accent,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MedZBrandLogo(
+                        size = 42.dp,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.testTag("sign_in_brand_logo")
+                    )
+                    Column {
+                        Text(
+                            text = "Med Z",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Personal Health Companion",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Tracking your\nhealth, clearly.",
                     style = MaterialTheme.typography.displayMedium,

@@ -30,9 +30,10 @@ class ExampleUnitTest {
         assertTrue(amox.prescriptionRequired)
 
         // Validate lab test structure
-        val cbc = repo.sampleLabTests.first { it.id == "test_1" }
-        assertEquals("Complete Blood Count (CBC) with ESR", cbc.testName)
+        val cbc = repo.sampleLabTests.first { it.id == "test_cbc" }
+        assertEquals("Complete Blood Count (CBC)", cbc.testName)
         assertEquals(0, cbc.fastingHours)
+        assertTrue(cbc.priceEstimate.contains("₹"))
     }
 
     @Test

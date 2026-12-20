@@ -11,5 +11,7 @@ data class ChatMessage(
     val userId: String = "",
     val role: String = "user", // user, model
     val content: String = "",
+    val contextSummary: String? = null,
+    val contextLabels: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
 )

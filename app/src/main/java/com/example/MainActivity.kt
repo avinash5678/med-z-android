@@ -1,8 +1,10 @@
 package com.example
 
+import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.data.repository.AuthRepository
 import com.example.ui.navigation.MedZNavHost
 import com.example.ui.screens.auth.SignInScreen
-import com.example.ui.theme.MedZDarkMode
 import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemePreferences
@@ -38,30 +39,27 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Mandated App Check initialization passing launch intent
         configureAppCheck(this, intent)
 
-        // STEP 2: Edge-to-edge system insets
-        enableEdgeToEdge()
+        // STEP 2: Edge-to-edge system insets locked to crisp Light Mode status/nav bar styling
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
 
         // STEP 3: Initialize UI
         setContent {
             val context = LocalContext.current
             val themePrefs = remember(context) { ThemePreferences(context) }
             val visualTheme by themePrefs.visualTheme.collectAsState()
-            val darkMode by themePrefs.darkMode.collectAsState()
 
-            MyApplicationTheme(
-                visualTheme = visualTheme,
-                darkModePreference = darkMode
-            ) {
+            MyApplicationTheme(visualTheme = visualTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
                     MedZAppRoot(
                         visualTheme = visualTheme,
-                        darkMode = darkMode,
                         onSelectVisualTheme = { themePrefs.setVisualTheme(it) },
                         onToggleVisualTheme = { themePrefs.toggleVisualTheme() },
-                        onSelectDarkMode = { themePrefs.setDarkMode(it) },
                         onScreenshotProtectionChanged = { enabled ->
                             if (enabled) {
                                 window.setFlags(
@@ -82,10 +80,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MedZAppRoot(
     visualTheme: MedZVisualTheme,
-    darkMode: MedZDarkMode,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
     onToggleVisualTheme: () -> Unit,
-    onSelectDarkMode: (MedZDarkMode) -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit
 ) {
     val auth = Firebase.auth
@@ -118,10 +114,8 @@ fun MedZAppRoot(
             MedZNavHost(
                 currentUserId = uid,
                 visualTheme = visualTheme,
-                darkMode = darkMode,
                 onSelectVisualTheme = onSelectVisualTheme,
                 onToggleVisualTheme = onToggleVisualTheme,
-                onSelectDarkMode = onSelectDarkMode,
                 onScreenshotProtectionChanged = onScreenshotProtectionChanged,
                 onSignOut = {
                     authViewModel.signOut()

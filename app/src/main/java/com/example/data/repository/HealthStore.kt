@@ -53,14 +53,14 @@ data class SharedHealthState(
             ?: authDisplayName?.takeIf { it.isNotBlank() }
             ?: "Med Z Member"
 
-    // Per-metric latest non-null real readings (prevents "—" on one tile while another shows stale values)
-    val latestHeartRateMetric: HealthMetric? get() = metrics.firstOrNull { it.heartRate != null }
-    val latestBpMetric: HealthMetric? get() = metrics.firstOrNull { it.bloodPressureSys != null && it.bloodPressureDia != null }
-    val latestGlucoseMetric: HealthMetric? get() = metrics.firstOrNull { it.bloodSugar != null }
-    val latestSleepMetric: HealthMetric? get() = metrics.firstOrNull { it.sleepHours != null }
-    val latestStepsMetric: HealthMetric? get() = metrics.firstOrNull { it.steps != null }
-    val latestWeightMetric: HealthMetric? get() = metrics.firstOrNull { it.weightKg != null }
-    val latestWaterMetric: HealthMetric? get() = metrics.firstOrNull { it.waterMl != null }
+    // Per-metric newest readings resolved strictly by actual measurement timestamp across all sources
+    val latestHeartRateMetric: HealthMetric? get() = metrics.filter { it.heartRate != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestBpMetric: HealthMetric? get() = metrics.filter { it.bloodPressureSys != null && it.bloodPressureDia != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestGlucoseMetric: HealthMetric? get() = metrics.filter { it.bloodSugar != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestSleepMetric: HealthMetric? get() = metrics.filter { it.sleepHours != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestStepsMetric: HealthMetric? get() = metrics.filter { it.steps != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestWeightMetric: HealthMetric? get() = metrics.filter { it.weightKg != null }.maxByOrNull { it.effectiveRecordedAtMs }
+    val latestWaterMetric: HealthMetric? get() = metrics.filter { it.waterMl != null }.maxByOrNull { it.effectiveRecordedAtMs }
 
     val upcomingAppointments: List<Appointment>
         get() = appointments.filter { it.status == "upcoming" }
@@ -101,6 +101,9 @@ data class SharedHealthState(
                     put("steps", m.steps)
                     put("waterMl", m.waterMl)
                     put("weightKg", m.weightKg)
+                    put("source", m.source ?: "manual")
+                    put("sourceDevice", m.sourceDevice ?: "")
+                    put("recordedAtMs", m.effectiveRecordedAtMs)
                 }
             )
         }
@@ -157,7 +160,7 @@ data class SharedHealthState(
 class HealthStore(
     private val context: Context,
     private val userId: String,
-    private val firestoreRepository: FirestoreRepository
+    private val firestoreRepository: HealthDataRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listenJob: Job? = null
