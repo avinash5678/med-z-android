@@ -1,5 +1,7 @@
 package com.example.ui.screens.prescriptions
 
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,13 +29,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -114,13 +112,8 @@ fun PrescriptionHistoryScreen(
                     )
                 }
 
-                Button(
+                GlassButton(
                     onClick = onNavigateToScan,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    ),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("scan_new_rx_button")
@@ -177,7 +170,7 @@ fun PrescriptionHistoryScreen(
                 val todayStatus = remember(prescription.id, adherenceRefreshTick) {
                     appPreferences.getTodayMedicationStatus(prescription.id)
                 }
-                val adherencePct = remember(prescription.id, adherenceRefreshTick) {
+                val adherencePct = remember(prescription.id, adherenceRefreshTick, appSettings.doseLogRevision, appSettings.scheduledMedications) {
                     appPreferences.getMedicationAdherencePercent(prescription.id)
                 }
                 val cachedExtras = appSettings.prescriptionExtrasCache[prescription.id]
@@ -202,6 +195,7 @@ fun PrescriptionHistoryScreen(
                     preferredPharmacy = appSettings.preferredPharmacy,
                     onSelectPharmacy = { appPreferences.setPreferredPharmacy(it) },
                     onBookLabTests = onBookLabTests,
+                    hasSchedule = appSettings.scheduledMedications.any { it.prescriptionId == prescription.id },
                     todayDoseStatus = todayStatus,
                     adherencePercent = adherencePct,
                     allergyConflicts = conflicts,
@@ -230,6 +224,7 @@ fun PrescriptionItemCard(
     preferredPharmacy: IndianPharmacy = IndianPharmacy.TATA_1MG,
     onSelectPharmacy: (IndianPharmacy) -> Unit = {},
     onBookLabTests: (List<String>) -> Unit = {},
+    hasSchedule: Boolean,
     todayDoseStatus: String?,
     adherencePercent: Int?,
     allergyConflicts: List<String>,
@@ -298,7 +293,7 @@ fun PrescriptionItemCard(
                     if (adherencePercent != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Adherence $adherencePercent%",
+                            text = if (hasSchedule) "Today $adherencePercent%" else "Logged days $adherencePercent%",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.accent,
                             fontWeight = FontWeight.SemiBold
@@ -385,19 +380,17 @@ fun PrescriptionItemCard(
             }
 
             // Daily Taken / Skipped Adherence Controls for Active Prescriptions
-            if (isActive && prescription.id.isNotBlank()) {
+            if (isActive && hasSchedule) {
+                Text("Mark individual doses in Today’s Medications on Home.", style = MaterialTheme.typography.bodySmall)
+            } else if (isActive && resolvedMedications.isNotEmpty() && prescription.id.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    GlassButton(
+                        variant = if (todayDoseStatus == "taken") Glass.Primary else Glass.Clear,
                         onClick = onMarkTaken,
-                        shape = RoundedCornerShape(MedZRadii.chip),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (todayDoseStatus == "taken") colors.statusGood else colors.iconButtonBg,
-                            contentColor = if (todayDoseStatus == "taken") Color.White else colors.inkPrimary
-                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -406,9 +399,9 @@ fun PrescriptionItemCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (todayDoseStatus == "taken") "Taken Today" else "Mark Taken")
                     }
-                    OutlinedButton(
+                    GlassButton(
+                        variant = if (todayDoseStatus == "skipped") Glass.Primary else Glass.Clear,
                         onClick = onMarkSkipped,
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -422,9 +415,9 @@ fun PrescriptionItemCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            OutlinedButton(
+            GlassButton(
+                variant = Glass.Clear,
                 onClick = onToggleStatus,
-                shape = RoundedCornerShape(MedZRadii.chip),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)

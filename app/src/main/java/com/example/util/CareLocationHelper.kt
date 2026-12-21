@@ -132,7 +132,7 @@ class CareLocationHelper(context: Context) {
     private suspend fun reverseGeocodeLabel(lat: Double, lng: Double): String? =
         withContext(Dispatchers.IO) {
             if (!Geocoder.isPresent()) return@withContext null
-            val geocoder = Geocoder(appContext, Locale("en", "IN"))
+            val geocoder = Geocoder(appContext, Locale.forLanguageTag("en-IN"))
             val address: Address? = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     suspendCancellableCoroutine { cont ->

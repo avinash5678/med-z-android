@@ -1,6 +1,10 @@
 package com.example.ui.screens.health
 
-import androidx.compose.foundation.BorderStroke
+import com.example.ui.components.glass
+import com.example.ui.components.glassClick
+import com.example.ui.components.ink
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,15 +41,11 @@ import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Mood
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -56,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,31 +64,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.HealthMetric
-import com.example.data.model.MetricSource
 import com.example.data.repository.SharedHealthState
 import com.example.ui.components.AnimatedVitalNumber
-import com.example.ui.components.DotBarChart
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
+import com.example.ui.components.HrvRangeChart
 import com.example.ui.components.LogSymptomBottomSheet
 import com.example.ui.components.MedZCard
 import com.example.ui.components.MedZSegmentedControl
+import com.example.ui.components.ResultsCard
 import com.example.ui.components.RoundIconButton
 import com.example.ui.components.SkeletonBox
 import com.example.ui.components.SourceBadge
 import com.example.ui.components.StatTile
+import com.example.ui.components.TrendMetricType
 import com.example.ui.components.VitalsTrendChartCard
+import com.example.ui.components.VitalsTrendSeriesBuilder
 import com.example.ui.components.symptomSeverityColor
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
+import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.viewmodel.HealthViewModel
 import com.example.util.AppPreferences
 import com.example.util.AppSettingsState
@@ -96,13 +97,15 @@ import com.example.util.ClinicalEvaluator
 import com.example.util.ClinicalSeverity
 import com.example.util.GlucoseUnit
 import com.example.util.SymptomLogEntry
+import com.example.util.SymptomJournalParser
 import com.example.util.UnitConverter
 import com.example.util.VitalsValidator
 import com.example.util.WeightUnit
-import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
-private val TrackerInsetCorner = 20.dp
+private val TrackerInsetCorner = MedZRadii.card
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -112,7 +115,6 @@ fun HealthTrackerScreen(
     onOpenEcgRecording: () -> Unit = {},
     onOpenSmartwatch: () -> Unit = {},
     overrideState: SharedHealthState? = null,
-    isDemoStreamActive: Boolean = false,
     liveWatchBpmFlow: StateFlow<Int?>? = null,
     appPreferences: AppPreferences? = null,
     openLogVitalsSignal: Int = 0,
@@ -153,22 +155,23 @@ fun HealthTrackerScreen(
     val hrList = remember(filteredMetrics) {
         filteredMetrics.mapNotNull { it.heartRate }
     }
-    val hrMin = hrList.minOrNull()
-    val hrMax = hrList.maxOrNull()
+    val hrMin = hrList.takeIf { it.size >= 3 }?.minOrNull()
+    val hrMax = hrList.takeIf { it.size >= 3 }?.maxOrNull()
     val hrvMs = remember(filteredMetrics) {
         ClinicalEvaluator.computeHrvSdnnMs(filteredMetrics)
     }
-    val rrMs = remember(latestHrInRange) {
-        ClinicalEvaluator.computeRrIntervalMs(latestHrInRange?.heartRate)
+    val stress = remember(symptomLogs, controls.selectedRangeDays) {
+        SymptomJournalParser.latestStress(SymptomJournalParser.filterRecent(symptomLogs, controls.selectedRangeDays))
     }
-    val stress = remember(latestHrInRange, hrvMs) {
-        ClinicalEvaluator.evaluateStress(latestHrInRange?.heartRate, hrvMs)
-    }
-    val insightText = remember(filteredMetrics, state.userProfile?.age) {
-        ClinicalEvaluator.computeInsightMessage(filteredMetrics, state.userProfile?.age)
+    val insightText = remember(filteredMetrics) {
+        ClinicalEvaluator.computeInsightMessage(filteredMetrics)
     }
     val timeBuckets = remember(filteredMetrics) {
-        ClinicalEvaluator.buildTimeOfDayBuckets(filteredMetrics)
+        ClinicalEvaluator.hourlyHrvRanges(filteredMetrics)
+    }
+    val averageHrv = remember(filteredMetrics, controls.selectedRangeDays) {
+        VitalsTrendSeriesBuilder.buildDailySeries(filteredMetrics, emptyList(), controls.selectedRangeDays, TrendMetricType.HRV)
+            .mapNotNull { it.value }.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
     }
     val streakDays = remember(state.metrics) {
         ClinicalEvaluator.computeLoggingStreakDays(state.metrics)
@@ -181,26 +184,29 @@ fun HealthTrackerScreen(
     val weightMetric = state.latestWeightMetric
     val waterMetric = state.latestWaterMetric
 
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val topHeaderPaddingDp = with(density) { headerHeightPx.toDp() }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.backgroundBrush)
     ) {
+        HealthTrackerIosHeader(
+            onOpenEcgRecording = onOpenEcgRecording,
+            onOpenLogVitals = { showLogSheet = true },
+            topRightProfileAction = topRightProfileAction
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .testTag("health_tracker_list"),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = (topHeaderPaddingDp + 12.dp).coerceAtLeast(12.dp),
-                bottom = 120.dp
+                top = 12.dp,
+                bottom = 116.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Editorial Weekly Summary Header + Real Logging Streak
             item(key = "tracker_summary_header") {
@@ -275,11 +281,8 @@ fun HealthTrackerScreen(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .background(colors.cardSurface)
-                                    .border(0.75.dp, colors.divider.copy(alpha = 0.7f), RoundedCornerShape(MedZRadii.chip))
-                                    .clickable { showLogSheet = true }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .glassClick(Glass.Primary) { showLogSheet = true }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
                                     .testTag("health_quick_log_vitals_pill"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -291,7 +294,7 @@ fun HealthTrackerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Log Vitals",
+                                    text = "Log vitals",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.inkPrimary
@@ -300,10 +303,8 @@ fun HealthTrackerScreen(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .background(colors.bentoButter)
-                                    .clickable { showSymptomSheet = true }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .glassClick(Glass.Clear) { showSymptomSheet = true }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
                                     .testTag("health_log_symptom_button"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -315,7 +316,7 @@ fun HealthTrackerScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Symptom / Mood",
+                                    text = "Journal",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.inkPrimary
@@ -325,11 +326,8 @@ fun HealthTrackerScreen(
                         Row(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(MedZRadii.chip))
-                                .background(colors.cardSurface)
-                                .border(0.75.dp, colors.divider.copy(alpha = 0.7f), RoundedCornerShape(MedZRadii.chip))
-                                .clickable(onClick = onOpenSmartwatch)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .glassClick(Glass.Clear, onClick = onOpenSmartwatch)
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
                                 .testTag("health_smartwatch_shortcut"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -341,42 +339,8 @@ fun HealthTrackerScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Smartwatch",
+                                text = "Watch",
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.inkPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (isDemoStreamActive) {
-                item(key = "tracker_demo_banner") {
-                    MedZCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("health_demo_stream_banner"),
-                        containerColor = colors.statusCaution.copy(alpha = 0.12f),
-                        cornerRadius = TrackerInsetCorner,
-                        border = BorderStroke(0.75.dp, colors.statusCaution.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Science,
-                                contentDescription = "Demo Stream Active",
-                                tint = colors.statusCaution,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Demo Stream Active — simulated readings are local-only and tagged \"Demo Stream\".",
-                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.inkPrimary
                             )
@@ -421,7 +385,6 @@ fun HealthTrackerScreen(
                         hrMax = hrMax,
                         rangeDays = controls.selectedRangeDays,
                         liveWatchBpmFlow = liveWatchBpmFlow,
-                        isDemoStreamActive = isDemoStreamActive
                     )
                 }
 
@@ -440,6 +403,7 @@ fun HealthTrackerScreen(
                             ) {
                                 Text(
                                     text = "Heart Rate Variability",
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.inkPrimary
@@ -466,7 +430,7 @@ fun HealthTrackerScreen(
                                     .height(172.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (hrList.isEmpty()) {
+                                if (timeBuckets.isEmpty()) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -477,13 +441,13 @@ fun HealthTrackerScreen(
                                     ) {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
-                                                text = "No heart rate data in this period",
+                                                text = if (hrList.isEmpty()) "No heart rate data in this period" else "No hourly ranges yet",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = colors.inkPrimary
                                             )
                                             Text(
-                                                text = "Log a reading or connect a smartwatch to plot daily distribution.",
+                                                text = "Need 3+ BLE logs with R-R intervals in the same hour.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.inkSecondary
                                             )
@@ -491,9 +455,7 @@ fun HealthTrackerScreen(
                                         Box(
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(MedZRadii.chip))
-                                                .background(colors.tabActiveBg)
-                                                .clickable { showLogSheet = true }
+                                                .glassClick(Glass.Primary) { showLogSheet = true }
                                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -501,32 +463,19 @@ fun HealthTrackerScreen(
                                                 text = "Log Heart Rate",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = colors.tabActiveIcon
+                                                color = Glass.Primary.ink
                                             )
                                         }
                                     }
                                 } else {
-                                    DotBarChart(
-                                        bucketValues = timeBuckets,
-                                        accentColor = colors.accent
-                                    )
+                                    HrvRangeChart(timeBuckets)
                                 }
                             }
                         }
                     }
                 }
 
-                // 5. 7D / 30D Vitals Trend Chart with Symptom & Mood Overlay Markers
-                item(key = "tracker_trend_chart") {
-                    VitalsTrendChartCard(
-                        metrics = state.metrics,
-                        symptomLogs = symptomLogs,
-                        rangeDays = controls.selectedRangeDays,
-                        onLogSymptomClick = { showSymptomSheet = true }
-                    )
-                }
-
-                // 6. Stress Level + R-R Interval Grouped Inset Pair
+                // 6. Stress Level + Average Variability Grouped Inset Pair
                 item(key = "tracker_stress_rr") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -539,15 +488,15 @@ fun HealthTrackerScreen(
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
                                 Text(
-                                    text = "Stress Level",
+                                    text = "Reported stress",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSecondary
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = stress.label,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    text = stress,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Normal,
                                     color = colors.inkPrimary
                                 )
                             }
@@ -560,19 +509,19 @@ fun HealthTrackerScreen(
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
                                 Text(
-                                    text = "R-R Interval",
+                                    text = "R-R variability",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSecondary
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
-                                        text = rrMs?.toString() ?: "—",
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.Bold,
+                                        text = averageHrv?.toString() ?: "—",
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Normal,
                                         color = colors.inkPrimary
                                     )
-                                    if (rrMs != null) {
+                                    if (averageHrv != null) {
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "ms",
@@ -590,11 +539,15 @@ fun HealthTrackerScreen(
                 // 7. Computed Clinical Insight Banner (only when real HR readings exist)
                 if (insightText != null) {
                     item(key = "tracker_insight_banner") {
+                        if (colors.visualTheme == MedZVisualTheme.PASTEL) {
+                            ResultsCard(insightText, stress)
+                            return@item
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(TrackerInsetCorner))
-                                .background(colors.accent)
+                                .glass(Glass.Primary, RoundedCornerShape(TrackerInsetCorner))
                                 .padding(horizontal = 18.dp, vertical = 16.dp)
                                 .testTag("health_insight_banner")
                         ) {
@@ -602,7 +555,7 @@ fun HealthTrackerScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Info,
                                     contentDescription = "Clinical insight",
-                                    tint = Color.White,
+                                    tint = Glass.Primary.ink,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -610,11 +563,21 @@ fun HealthTrackerScreen(
                                     text = insightText,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White
+                                    color = colors.inkPrimary
                                 )
                             }
                         }
                     }
+                }
+
+                // 5. 7D / 30D Vitals Trend Chart with Symptom & Mood Overlay Markers
+                item(key = "tracker_trend_chart") {
+                    VitalsTrendChartCard(
+                        metrics = state.metrics,
+                        symptomLogs = symptomLogs,
+                        rangeDays = controls.selectedRangeDays,
+                        onLogSymptomClick = { showSymptomSheet = true }
+                    )
                 }
 
                 // 8. Core Vitals Stat Tiles
@@ -644,7 +607,7 @@ fun HealthTrackerScreen(
                             unit = if (bpMetric?.bloodPressureSys != null) "mmHg" else "",
                             statusLabel = if (bpMetric != null) bpAssessment.label else "No data",
                             statusColor = severityColor(bpAssessment.severity),
-                            footerLabel = bpMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date)}" },
+                            footerLabel = bpMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it)}" },
                             icon = Icons.Outlined.MonitorHeart,
                             containerColor = colors.bentoSky,
                             onClick = { showLogSheet = true },
@@ -656,7 +619,7 @@ fun HealthTrackerScreen(
                             unit = glucoseUnitLabel,
                             statusLabel = if (glucoseMetric != null) glucoseAssessment.label else "No data",
                             statusColor = severityColor(glucoseAssessment.severity),
-                            footerLabel = glucoseMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date)}" },
+                            footerLabel = glucoseMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it)}" },
                             icon = Icons.Outlined.Bloodtype,
                             containerColor = colors.bentoMint,
                             onClick = { showLogSheet = true },
@@ -678,7 +641,7 @@ fun HealthTrackerScreen(
                             unit = if (sleepMetric?.sleepHours != null) "hrs" else "",
                             statusLabel = if (sleepMetric != null) sleepAssessment.label else "No data",
                             statusColor = severityColor(sleepAssessment.severity),
-                            footerLabel = sleepMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date)}" },
+                            footerLabel = sleepMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it)}" },
                             icon = Icons.Outlined.Bedtime,
                             containerColor = colors.bentoButter,
                             onClick = { showLogSheet = true },
@@ -714,7 +677,7 @@ fun HealthTrackerScreen(
                             unit = weightUnitLabel,
                             statusLabel = if (weightMetric?.weightKg != null) "Recorded" else "No data",
                             statusColor = colors.inkSecondary,
-                            footerLabel = weightMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date)}" },
+                            footerLabel = weightMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it)}" },
                             icon = Icons.Outlined.MonitorWeight,
                             containerColor = colors.cardSurface,
                             onClick = { showLogSheet = true },
@@ -730,7 +693,7 @@ fun HealthTrackerScreen(
                                 else -> "Low"
                             },
                             statusColor = if ((waterMetric?.waterMl ?: 0) >= 2000) colors.statusGood else colors.inkSecondary,
-                            footerLabel = waterMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it.createdAt, it.date)}" },
+                            footerLabel = waterMetric?.let { "Updated ${ClinicalEvaluator.relativeTimeLabel(it)}" },
                             icon = Icons.Outlined.WaterDrop,
                             containerColor = colors.cardSurface,
                             onClick = { showLogSheet = true },
@@ -762,8 +725,7 @@ fun HealthTrackerScreen(
                                 color = colors.accent,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .clickable { showSymptomSheet = true }
+                                    .glassClick(Glass.Clear) { showSymptomSheet = true }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
@@ -801,16 +763,6 @@ fun HealthTrackerScreen(
                 }
             }
         }
-
-        // Sticky Frosted-Glass iOS Top Header
-        HealthTrackerIosHeader(
-            onOpenEcgRecording = onOpenEcgRecording,
-            onOpenLogVitals = { showLogSheet = true },
-            topRightProfileAction = topRightProfileAction,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .onSizeChanged { headerHeightPx = it.height }
-        )
     }
 
     if (showLogSheet) {
@@ -853,7 +805,7 @@ private fun HealthTrackerIosHeader(
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
-    val headerBg = colors.tabBarBg
+    val headerBg = colors.canvasTop.copy(alpha = 0.96f)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -878,7 +830,7 @@ private fun HealthTrackerIosHeader(
                 )
                 Text(
                     text = "Track",
-                    style = MaterialTheme.typography.titleMedium.copy(
+                    style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp
                     ),
@@ -892,15 +844,13 @@ private fun HealthTrackerIosHeader(
                         icon = Icons.Rounded.Add,
                         contentDescription = "Log Vitals",
                         onClick = onOpenLogVitals,
-                        containerColor = colors.tabActiveBg,
-                        iconTint = colors.tabActiveIcon,
+                        variant = Glass.Primary,
                         size = 40.dp,
                         modifier = Modifier.testTag("health_log_vitals_button")
                     )
                     topRightProfileAction()
                 }
             }
-            HorizontalDivider(thickness = 0.75.dp, color = colors.divider.copy(alpha = 0.85f))
         }
     }
 }
@@ -915,116 +865,85 @@ private fun LiveTrackerHeartRateCard(
     hrMax: Int?,
     rangeDays: Int,
     liveWatchBpmFlow: StateFlow<Int?>?,
-    isDemoStreamActive: Boolean
 ) {
     val colors = MedZTheme.colors
     val liveTickBpm by liveWatchBpmFlow?.collectAsState() ?: remember { mutableStateOf(null) }
     val activeHr = liveTickBpm ?: latestHrMetric?.heartRate
 
-    MedZCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.cardSurface,
-        cornerRadius = TrackerInsetCorner
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    if (activeHr != null) {
-                        AnimatedVitalNumber(
-                            targetValue = activeHr,
-                            style = MaterialTheme.typography.displayLarge,
-                            color = colors.inkPrimary
-                        )
-                    } else {
-                        Text(
-                            text = "—",
-                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                            color = colors.inkPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "bpm",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(top = 8.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                if (activeHr != null) {
+                    AnimatedVitalNumber(
+                        targetValue = activeHr,
+                        style = MaterialTheme.typography.displayLarge,
+                        color = colors.inkPrimary
                     )
-                }
-
-                if (hrMax != null && hrMin != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    ) {
-                        Text(
-                            text = "$hrMax",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkPrimary
-                        )
-                        Text(
-                            text = "Max",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary
-                        )
-                        Text(
-                            text = "$hrMin",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkPrimary
-                        )
-                        Text(
-                            text = "Min",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary
-                        )
-                    }
                 } else {
                     Text(
-                        text = "No readings in ${rangeDays}D",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        text = "—",
+                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                        color = colors.inkPrimary
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "bpm",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
 
-            if (liveTickBpm != null || latestHrMetric != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                val isDemo = (liveTickBpm != null && isDemoStreamActive) ||
-                    (liveTickBpm == null && latestHrMetric?.source == MetricSource.DEMO_STREAM)
-                val badgeLabel = when {
-                    liveTickBpm != null && isDemoStreamActive -> "Demo Stream"
-                    liveTickBpm != null -> "Watch Live"
-                    else -> latestHrMetric?.sourceDisplayLabel ?: "Manual"
+            if (hrMax != null && hrMin != null) {
+                Column(Modifier.padding(bottom = 6.dp)) {
+                    Text("$hrMax  Max", style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+                    Text("$hrMin  Min", style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
                 }
-                val updatedLabel = if (liveTickBpm != null) {
-                    "Streaming live"
-                } else {
-                    latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it) }.orEmpty()
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SourceBadge(
-                        label = badgeLabel,
-                        containerColor = if (isDemo) colors.statusCaution.copy(alpha = 0.22f) else colors.iconButtonBg,
-                        contentColor = if (isDemo) colors.statusCaution else colors.inkSecondary
+            } else {
+                Text(
+                    text = if (latestHrMetric == null) "No readings in ${rangeDays}D" else "Need 3+ real logs",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+        }
+
+        latestHrMetric?.measuredIntervals?.lastOrNull()?.let {
+            Text("Saved R-R · $it ms", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+        }
+        if (liveTickBpm != null || latestHrMetric != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val badgeLabel = when {
+                liveTickBpm != null -> "Watch Live"
+                else -> latestHrMetric?.sourceDisplayLabel ?: "Manual"
+            }
+            val updatedLabel = if (liveTickBpm != null) {
+                "Streaming live"
+            } else {
+                latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it) }.orEmpty()
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SourceBadge(
+                    label = badgeLabel,
+                    containerColor = colors.iconButtonBg,
+                    contentColor = colors.inkSecondary
+                )
+                if (updatedLabel.isNotBlank()) {
+                    Text(
+                        text = if (liveTickBpm != null) updatedLabel else "Last updated $updatedLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (liveTickBpm != null) colors.accent else colors.inkMuted,
+                        fontWeight = if (liveTickBpm != null) FontWeight.SemiBold else FontWeight.Normal
                     )
-                    if (updatedLabel.isNotBlank()) {
-                        Text(
-                            text = if (liveTickBpm != null) updatedLabel else "Last updated $updatedLabel",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = if (liveTickBpm != null) colors.accent else colors.inkMuted,
-                            fontWeight = if (liveTickBpm != null) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
                 }
             }
         }
@@ -1265,7 +1184,7 @@ private fun LogVitalsBottomSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Button(
+            GlassButton(
                 onClick = {
                     val result = VitalsValidator.validate(
                         hrRaw = hrText.trim(),
@@ -1296,11 +1215,6 @@ private fun LogVitalsBottomSheet(
                     }
                 },
                 enabled = !isSaving,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -1309,7 +1223,7 @@ private fun LogVitalsBottomSheet(
                 if (isSaving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
-                        color = colors.tabActiveIcon,
+                        color = Glass.Primary.ink,
                         strokeWidth = 2.dp
                     )
                 } else {

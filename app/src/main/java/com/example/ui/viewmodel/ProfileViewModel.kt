@@ -51,10 +51,14 @@ class ProfileViewModel(
         viewModelScope.launch {
             _controls.value = _controls.value.copy(isSaving = true, actionError = null)
             val existing = sharedState.value.userProfile
+            if (fullName.isBlank()) {
+                _controls.value = _controls.value.copy(isSaving = false, actionError = "Enter a name to save this profile.")
+                return@launch
+            }
             val updated = UserProfile(
                 userId = userId,
-                fullName = fullName.trim().ifBlank { authRepository.currentUser?.displayName ?: "Med Z Member" },
-                email = authRepository.currentUser?.email,
+                fullName = fullName.trim(),
+                email = if (firestoreRepository is com.example.data.repository.LocalFamilyDataRepository) null else sharedState.value.authEmail,
                 phoneNumber = phone.trim().ifBlank { null },
                 age = age,
                 gender = gender.trim().ifBlank { null },

@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import com.example.data.repository.aiErrorMessage
+
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Immutable
@@ -99,6 +101,7 @@ class AssistantViewModel(
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
     private var lastSentTimeMs = 0L
+    private var retryPrompt: String? = null
     private var activeStreamJob: Job? = null
     private var currentPartialAccumulated = ""
 
@@ -182,29 +185,38 @@ class AssistantViewModel(
             contextLabels = contextLabels
         )
 
+        val prompt = AssistantContextBuilder.buildPromptWithAttachedContext(
+            userQuery = trimmed,
+            attachedItems = attachedItems
+        )
+        _uiState.value = _uiState.value.copy(
+            emergencyAlertMessage = emergencyWarning,
+            selectedContextIds = emptySet()
+        )
+        requestReply(prompt, userMessage)
+    }
+
+    fun retryReply() {
+        val prompt = retryPrompt ?: return clearError()
+        if (!_uiState.value.isStreaming) requestReply(prompt, null)
+    }
+
+    private fun requestReply(enrichedPrompt: String, userMessage: ChatMessage?) {
         activeStreamJob?.cancel()
+        retryPrompt = enrichedPrompt
         currentPartialAccumulated = ""
         _streamingText.value = ""
-
+        _uiState.value = _uiState.value.copy(isStreaming = true, errorMessage = null)
         activeStreamJob = viewModelScope.launch {
-            try {
-                firestoreRepository.saveChatMessage(userMessage)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to save user message")
+            if (userMessage != null) launch {
+                try {
+                    firestoreRepository.saveChatMessage(userMessage)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Log.e(TAG, "Failed to save user message")
+                }
             }
-
-            _uiState.value = _uiState.value.copy(
-                isStreaming = true,
-                emergencyAlertMessage = emergencyWarning,
-                errorMessage = null,
-                selectedContextIds = emptySet()
-            )
-
-            val enrichedPrompt = AssistantContextBuilder.buildPromptWithAttachedContext(
-                userQuery = trimmed,
-                attachedItems = attachedItems
-            )
-
             val batcher = StreamFrameBatcher()
             try {
                 aiRepository.streamHealthAdvice(enrichedPrompt).collect { partialText ->
@@ -217,7 +229,9 @@ class AssistantViewModel(
                     _streamingText.value = flushed
                 }
 
-                if (currentPartialAccumulated.isNotBlank()) {
+                check(currentPartialAccumulated.isNotBlank()) { "No response received. Please retry." }
+                retryPrompt = null
+                run {
                     val modelMessage = ChatMessage(
                         userId = userId,
                         role = "model",
@@ -242,13 +256,14 @@ class AssistantViewModel(
                 _streamingText.value = ""
                 _uiState.value = _uiState.value.copy(
                     isStreaming = false,
-                    errorMessage = e.localizedMessage ?: "Med Z could not reach AI servers. Please check your connection."
+                    errorMessage = e.aiErrorMessage("Med Z could not reach AI servers. Please check your connection.")
                 )
             }
         }
     }
 
     fun stopGeneration() {
+        retryPrompt = null
         val job = activeStreamJob ?: return
         val partialToKeep = currentPartialAccumulated.trim()
         job.cancel()
@@ -273,6 +288,7 @@ class AssistantViewModel(
     }
 
     fun clearChatHistory() {
+        retryPrompt = null
         activeStreamJob?.cancel()
         activeStreamJob = null
         currentPartialAccumulated = ""

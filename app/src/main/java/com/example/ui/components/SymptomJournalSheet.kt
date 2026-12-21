@@ -28,8 +28,6 @@ import androidx.compose.material.icons.outlined.SentimentNeutral
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -172,9 +170,7 @@ fun LogSymptomBottomSheet(
                 Row(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .background(if (customTagInput.isNotBlank()) colors.tabActiveBg else colors.iconButtonBg)
-                        .clickable(enabled = customTagInput.isNotBlank()) {
+                        .glassClick(Glass.Primary, enabled = customTagInput.isNotBlank()) {
                             val clean = customTagInput.trim()
                             if (clean.isNotBlank()) {
                                 customTags = (customTags + clean).distinct()
@@ -189,7 +185,7 @@ fun LogSymptomBottomSheet(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Add custom tag",
-                        tint = if (customTagInput.isNotBlank()) colors.tabActiveIcon else colors.inkMuted,
+                        tint = Glass.Primary.ink,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -197,7 +193,7 @@ fun LogSymptomBottomSheet(
                         text = "Add",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (customTagInput.isNotBlank()) colors.tabActiveIcon else colors.inkMuted
+                        color = Glass.Primary.ink
                     )
                 }
             }
@@ -215,23 +211,16 @@ fun LogSymptomBottomSheet(
             ) {
                 SymptomSeverity.entries.forEach { sev ->
                     val active = selectedSeverity == sev
-                    val activeBg = when (sev) {
-                        SymptomSeverity.MILD -> colors.statusGood.copy(alpha = 0.22f)
-                        SymptomSeverity.MODERATE -> colors.statusCaution.copy(alpha = 0.22f)
-                        SymptomSeverity.SEVERE -> colors.danger.copy(alpha = 0.22f)
-                    }
-                    val activeFg = when (sev) {
-                        SymptomSeverity.MILD -> colors.statusGood
-                        SymptomSeverity.MODERATE -> colors.statusCaution
-                        SymptomSeverity.SEVERE -> colors.danger
+                    val tone = when (sev) {
+                        SymptomSeverity.MILD -> Color(0xFF14532D)
+                        SymptomSeverity.MODERATE -> Color(0xFF78350F)
+                        SymptomSeverity.SEVERE -> Glass.Alert.ink
                     }
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(MedZRadii.chip))
-                            .background(if (active) activeBg else colors.iconButtonBg)
-                            .clickable { selectedSeverity = sev }
+                            .glassClick(if (active) Glass.Thumb else Glass.Track) { selectedSeverity = sev }
                             .padding(vertical = 10.dp)
                             .testTag("symptom_severity_${sev.name.lowercase()}"),
                         horizontalArrangement = Arrangement.Center,
@@ -241,7 +230,7 @@ fun LogSymptomBottomSheet(
                             text = sev.label,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) activeFg else colors.inkSecondary
+                            color = if (active) tone else colors.inkPrimary
                         )
                     }
                 }
@@ -271,8 +260,7 @@ fun LogSymptomBottomSheet(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (active) colors.accent.copy(alpha = 0.16f) else colors.iconButtonBg)
-                            .clickable { selectedMood = mood }
+                            .glassClick(if (active) Glass.Thumb else Glass.Track) { selectedMood = mood }
                             .padding(vertical = 8.dp)
                             .testTag("symptom_mood_${mood.name.lowercase()}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -400,7 +388,7 @@ fun LogSymptomBottomSheet(
                     .testTag("symptom_note_input")
             )
 
-            Button(
+            GlassButton(
                 onClick = {
                     val entry = SymptomLogEntry(
                         timestampMs = selectedTimestampMs,
@@ -411,11 +399,6 @@ fun LogSymptomBottomSheet(
                     )
                     onSave(entry)
                 },
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

@@ -1,6 +1,5 @@
 package com.example.data.repository
 
-import android.content.Context
 import com.example.data.model.Appointment
 import com.example.data.model.ChatMessage
 import com.example.data.model.HealthMetric
@@ -42,5 +41,4 @@ interface HealthDataRepository {
     suspend fun clearChatHistory()
     suspend fun deleteAllUserData()
 
-    suspend fun purgeLegacySampleDataOnce(context: Context, userId: String)
 }

@@ -46,32 +46,7 @@ object NearbyCareParser {
         } else {
             emptyList()
         }
-        if (parsed.isNotEmpty()) return parsed
-
-        // Strictly grounded fallback: use only real returned grounding chunks (never fabricated items!)
-        return groundingSources
-            .mapNotNull { src ->
-                val cleanUri = ExternalUrlHelper.sanitizeWebUrl(src.uri) ?: return@mapNotNull null
-                if (src.title.isBlank()) return@mapNotNull null
-                src.copy(uri = cleanUri)
-            }
-            .distinctBy { it.title.lowercase() }
-            .take(10)
-            .mapIndexed { idx, src ->
-                NearbyCarePlace(
-                    id = "ground_${category.name.lowercase()}_$idx",
-                    name = src.title.trim(),
-                    categoryOrSpecialty = if (category == CareCategory.LABS) {
-                        "Diagnostic Lab"
-                    } else {
-                        specialtyFilter?.takeIf { it.isNotBlank() } ?: "Doctor / Clinic"
-                    },
-                    mapsUri = if (src.uri.contains("google.com/maps", ignoreCase = true) ||
-                        src.uri.contains("maps.app.goo.gl", ignoreCase = true)
-                    ) src.uri else null,
-                    sourceLabel = if (usedMapsGrounding) "Google Maps" else "Web listing"
-                )
-            }
+        return parsed
     }
 
     private fun parsePlacesFromJson(
@@ -117,9 +92,9 @@ object NearbyCareParser {
                         groundingSources.firstOrNull { chunk ->
                             val cTitle = chunk.title.lowercase()
                             val nLower = name.lowercase()
-                            cTitle.contains(nLower) || nLower.contains(cTitle)
+                            (cTitle.isNotBlank() && cTitle.contains(nLower)) || (rawUri != null && chunk.uri == rawUri)
                         }?.uri
-                    )
+                    ) ?: continue
 
                     val isNabl = if (obj.has("nablAccredited") && !obj.isNull("nablAccredited")) {
                         obj.optBoolean("nablAccredited")
@@ -140,7 +115,7 @@ object NearbyCareParser {
                             hours = obj.optString("hours").trim().takeIf { it.isNotBlank() && !it.equals("null", true) },
                             isNablAccredited = isNabl,
                             homeCollectionAvailable = homeColl,
-                            mapsUri = rawUri ?: matchedChunkUri,
+                            mapsUri = matchedChunkUri.takeIf { usedMapsGrounding },
                             distanceKm = distanceKm,
                             sourceLabel = if (usedMapsGrounding) "Google Maps" else "Google Search"
                         )

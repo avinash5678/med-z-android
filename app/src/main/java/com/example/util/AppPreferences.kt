@@ -248,6 +248,12 @@ class AppPreferences(
      * Computes real adherence percentage (0..100) from actual logged doses; returns null if 0 doses logged.
      */
     fun getMedicationAdherencePercent(prescriptionId: String): Int? {
+        val scheduled = state.value.scheduledMedications.filter { it.prescriptionId == prescriptionId }
+        val total = scheduled.sumOf { it.slots.size }
+        if (total > 0) {
+            val taken = scheduled.sumOf { med -> med.slots.count { getDoseLogStatus(med.id, it) == DoseLogStatus.TAKEN } }
+            return (taken * 100.0 / total).roundToInt()
+        }
         val days = safeStringSet("med_log_keys_$prescriptionId")
         if (days.isEmpty()) return null
         val taken = days.count { day -> safeString("med_log_${prescriptionId}_$day") == "taken" }

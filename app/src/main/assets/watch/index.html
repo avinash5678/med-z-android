@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'">
+<style>
+html,body,canvas{width:100%;height:100%;margin:0;overflow:hidden;touch-action:pan-y;user-select:none}
+body:before{content:"";position:absolute;inset:85% 10% 0;background:radial-gradient(ellipse closest-side,#09214545,transparent)}
+canvas{position:relative;display:block;animation:float 2.7s ease-in-out infinite alternate paused}
+body.moving canvas{animation-play-state:running}
+@keyframes float{
+  from{transform:perspective(500px) translateY(-2px) rotateX(2deg) rotateY(-3deg)}
+  to{transform:perspective(500px) translateY(2px) rotateX(-2deg) rotateY(3deg)}
+}
+</style>
+<canvas aria-label="Watch preview"></canvas>
+<script src="three.min.js"></script>
+<script src="watch.js"></script>

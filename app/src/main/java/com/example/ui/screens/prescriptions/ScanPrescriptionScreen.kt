@@ -1,5 +1,9 @@
 package com.example.ui.screens.prescriptions
 
+import com.example.ui.components.glassClick
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassIconButton
+import com.example.ui.components.Glass
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,8 +46,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Biotech
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -52,13 +53,10 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -92,13 +90,10 @@ import com.example.util.IndianPharmacy
 import com.example.util.MedicationScheduleParser
 import com.example.util.PrescriptionExtrasCodec
 import com.example.util.ScheduledMedication
-import com.example.util.StoredPrescriptionExtras
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private data class EditableMedicineDraft(
     val name: String = "",
@@ -199,14 +194,13 @@ fun ScanPrescriptionScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Prescription Scanner",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineMedium,
                 color = colors.inkPrimary
             )
             Text(
@@ -290,13 +284,13 @@ fun ScanPrescriptionScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OutlinedButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = {
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
-                                shape = RoundedCornerShape(MedZRadii.chip),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -306,9 +300,9 @@ fun ScanPrescriptionScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Photo")
                             }
-                            OutlinedButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                                shape = RoundedCornerShape(MedZRadii.chip),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
@@ -335,9 +329,9 @@ fun ScanPrescriptionScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary
                     )
-                    OutlinedButton(
+                    GlassButton(
+                        variant = Glass.Clear,
                         onClick = { showTextInput = !showTextInput },
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(if (showTextInput) "Hide text input" else "Enter text")
@@ -359,18 +353,13 @@ fun ScanPrescriptionScreen(
                         minLines = 3
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Button(
+                    GlassButton(
                         onClick = {
                             if (prescriptionTextInput.isNotBlank()) {
                                 viewModel.analyzeText(prescriptionTextInput)
                             }
                         },
                         enabled = prescriptionTextInput.isNotBlank() && !state.isAnalyzing,
-                        shape = RoundedCornerShape(MedZRadii.chip),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.tabActiveBg,
-                            contentColor = colors.tabActiveIcon
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -445,7 +434,8 @@ fun ScanPrescriptionScreen(
                             )
                         }
                         if (selectedPages.isNotEmpty() || prescriptionTextInput.isNotBlank()) {
-                            TextButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = {
                                     if (selectedPages.isNotEmpty()) {
                                         viewModel.analyzePages(selectedPages)
@@ -543,13 +533,8 @@ fun ScanPrescriptionScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Button(
+                            GlassButton(
                                 onClick = onSavedSuccessfully,
-                                shape = RoundedCornerShape(MedZRadii.chip),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.tabActiveBg,
-                                    contentColor = colors.tabActiveIcon
-                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(50.dp)
@@ -557,7 +542,8 @@ fun ScanPrescriptionScreen(
                             ) {
                                 Text("Open Rx Vault", fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = {
                                     selectedBitmap = null
                                     selectedPages = emptyList()
@@ -565,7 +551,6 @@ fun ScanPrescriptionScreen(
                                     prescriptionTextInput = ""
                                     viewModel.resetScan()
                                 },
-                                shape = RoundedCornerShape(MedZRadii.chip),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(50.dp)
@@ -582,7 +567,6 @@ fun ScanPrescriptionScreen(
             val result = state.analysisResult
             if (result != null) {
                 item {
-                    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
                     val initialNotes = remember(result) {
                         buildString {
                             if (result.generalAdvice.isNotBlank()) append(result.generalAdvice.trim())
@@ -594,7 +578,7 @@ fun ScanPrescriptionScreen(
                     }
 
                     var doctorEdit by remember(result) { mutableStateOf(result.doctorName) }
-                    var dateEdit by remember(result) { mutableStateOf(result.date.ifBlank { today }) }
+                    var dateEdit by remember(result) { mutableStateOf(result.date) }
                     var diagnosisEdit by remember(result) { mutableStateOf(result.diagnosis) }
                     var notesEdit by remember(result) { mutableStateOf(initialNotes) }
 
@@ -634,20 +618,9 @@ fun ScanPrescriptionScreen(
                         PrescriptionExtrasCodec.formatMedicationsSummary(currentMedModels)
                     }
 
-                    val initialScheduleItems = remember(result) {
-                        result.medications.map { med ->
-                            val instructions = listOf(med.frequency, med.timing, med.duration)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" • ")
-                            ScheduledMedication(
-                                name = listOf(med.name.trim(), med.strength.trim()).filter { it.isNotBlank() }.joinToString(" "),
-                                dosage = med.dosage.trim(),
-                                instructions = instructions,
-                                slots = MedicationScheduleParser.parseSlots(med.frequency, med.timing, med.name)
-                            )
-                        }.filter { it.name.isNotBlank() }
+                    var scheduleDrafts by remember(currentMedModels) {
+                        mutableStateOf(buildSyncedSchedule(currentMedModels))
                     }
-                    var scheduleDrafts by remember(result) { mutableStateOf(initialScheduleItems) }
 
                     val allergyConflicts = remember(medsSummaryForCheck, userAllergies) {
                         AllergyConflictChecker.findDetailedConflicts(medsSummaryForCheck, userAllergies)
@@ -656,7 +629,7 @@ fun ScanPrescriptionScreen(
                         allergyConflicts.joinToString("|") { it.allergyName.lowercase() }
                     }
                     var allergyAcknowledged by remember(conflictSignature) { mutableStateOf(false) }
-                    val canSave = (currentMedModels.isNotEmpty() || currentLabModels.isNotEmpty()) &&
+                    val canSave = doctorEdit.isNotBlank() && dateEdit.isNotBlank() && (currentMedModels.isNotEmpty() || currentLabModels.isNotEmpty()) &&
                         !state.isAnalyzing &&
                         (allergyConflicts.isEmpty() || allergyAcknowledged)
 
@@ -770,7 +743,7 @@ fun ScanPrescriptionScreen(
                             OutlinedTextField(
                                 value = doctorEdit,
                                 onValueChange = { doctorEdit = it },
-                                label = { Text("Prescribing Clinician") },
+                                label = { Text("Prescribing clinician (required)") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -780,7 +753,7 @@ fun ScanPrescriptionScreen(
                                 OutlinedTextField(
                                     value = dateEdit,
                                     onValueChange = { dateEdit = it },
-                                    label = { Text("Date") },
+                                    label = { Text("Date (required)") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.weight(1f)
@@ -813,7 +786,8 @@ fun ScanPrescriptionScreen(
                                         color = colors.inkPrimary
                                     )
                                 }
-                                TextButton(
+                                GlassButton(
+                                    variant = Glass.Clear,
                                     onClick = { medicineDrafts.add(EditableMedicineDraft()) },
                                     modifier = Modifier.testTag("add_medicine_draft_button")
                                 ) {
@@ -846,7 +820,7 @@ fun ScanPrescriptionScreen(
                                                 fontWeight = FontWeight.Bold,
                                                 color = colors.accent
                                             )
-                                            IconButton(
+                                            GlassIconButton(
                                                 onClick = {
                                                     if (medicineDrafts.size > 1) {
                                                         medicineDrafts.removeAt(idx)
@@ -870,7 +844,6 @@ fun ScanPrescriptionScreen(
                                                 value = draft.name,
                                                 onValueChange = { medicineDrafts[idx] = draft.copy(name = it) },
                                                 label = { Text("Medicine Name *") },
-                                                placeholder = { Text("e.g., Dolo") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
@@ -881,7 +854,6 @@ fun ScanPrescriptionScreen(
                                                 value = draft.strength,
                                                 onValueChange = { medicineDrafts[idx] = draft.copy(strength = it) },
                                                 label = { Text("Strength") },
-                                                placeholder = { Text("650mg") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
@@ -895,7 +867,6 @@ fun ScanPrescriptionScreen(
                                                 value = draft.dosage,
                                                 onValueChange = { medicineDrafts[idx] = draft.copy(dosage = it) },
                                                 label = { Text("Dosage") },
-                                                placeholder = { Text("1 tablet") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.weight(1f)
@@ -904,7 +875,6 @@ fun ScanPrescriptionScreen(
                                                 value = draft.frequency,
                                                 onValueChange = { medicineDrafts[idx] = draft.copy(frequency = it) },
                                                 label = { Text("Frequency") },
-                                                placeholder = { Text("1-0-1 / Twice") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.weight(1f)
@@ -913,7 +883,6 @@ fun ScanPrescriptionScreen(
                                                 value = draft.duration,
                                                 onValueChange = { medicineDrafts[idx] = draft.copy(duration = it) },
                                                 label = { Text("Duration") },
-                                                placeholder = { Text("5 days") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier.weight(1f)
@@ -941,7 +910,8 @@ fun ScanPrescriptionScreen(
                                         color = colors.inkPrimary
                                     )
                                 }
-                                TextButton(
+                                GlassButton(
+                                    variant = Glass.Clear,
                                     onClick = { labTestDrafts.add(EditableLabTestDraft()) },
                                     modifier = Modifier.testTag("add_lab_test_draft_button")
                                 ) {
@@ -981,7 +951,7 @@ fun ScanPrescriptionScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = colors.inkPrimary
                                                 )
-                                                IconButton(
+                                                GlassIconButton(
                                                     onClick = { labTestDrafts.removeAt(idx) },
                                                     modifier = Modifier.testTag("remove_lab_test_draft_$idx")
                                                 ) {
@@ -998,7 +968,6 @@ fun ScanPrescriptionScreen(
                                                 value = testDraft.testName,
                                                 onValueChange = { labTestDrafts[idx] = testDraft.copy(testName = it) },
                                                 label = { Text("Test Name *") },
-                                                placeholder = { Text("e.g., CBC, HbA1c, Lipid Profile") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
@@ -1010,7 +979,6 @@ fun ScanPrescriptionScreen(
                                                 value = testDraft.notes,
                                                 onValueChange = { labTestDrafts[idx] = testDraft.copy(notes = it) },
                                                 label = { Text("Preparation Notes") },
-                                                placeholder = { Text("e.g., Fasting required, Morning sample") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
@@ -1070,10 +1038,10 @@ fun ScanPrescriptionScreen(
                                                     val selected = slot in draft.slots
                                                     Surface(
                                                         shape = RoundedCornerShape(MedZRadii.chip),
-                                                        color = if (selected) colors.tabActiveBg else colors.cardSurface,
+                                                        color = Color.Transparent,
                                                         modifier = Modifier
                                                             .minimumInteractiveComponentSize()
-                                                            .clickable {
+                                                            .glassClick(if (selected) Glass.Thumb else Glass.Track) {
                                                                 val nextSlots = if (selected && draft.slots.size > 1) {
                                                                     draft.slots - slot
                                                                 } else if (selected) {
@@ -1091,7 +1059,7 @@ fun ScanPrescriptionScreen(
                                                             text = slot.label,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            color = if (selected) colors.tabActiveIcon else colors.inkSecondary,
+                                                            color = colors.inkPrimary,
                                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                                         )
                                                     }
@@ -1103,12 +1071,12 @@ fun ScanPrescriptionScreen(
                             }
 
                             // Primary one-tap: Save & Add to Daily Schedule
-                            Button(
+                            GlassButton(
                                 onClick = {
                                     val editedMeds = currentMedModels
                                     val editedLabs = currentLabModels
                                     val summary = PrescriptionExtrasCodec.formatMedicationsSummary(editedMeds)
-                                    val syncedSchedule = buildSyncedSchedule(editedMeds, scheduleDrafts)
+                                    val syncedSchedule = scheduleDrafts
                                     viewModel.saveEditedPrescription(
                                         doctorName = doctorEdit,
                                         date = dateEdit,
@@ -1128,16 +1096,11 @@ fun ScanPrescriptionScreen(
                                         )
                                     }
                                 },
-                                enabled = canSave && appPreferences != null,
+                                enabled = canSave && appPreferences != null && scheduleDrafts.isNotEmpty() && scheduleDrafts.all { it.slots.isNotEmpty() },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(54.dp)
                                     .testTag("save_and_schedule_button"),
-                                shape = RoundedCornerShape(MedZRadii.chip),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.tabActiveBg,
-                                    contentColor = colors.tabActiveIcon
-                                )
                             ) {
                                 Icon(imageVector = Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1145,7 +1108,8 @@ fun ScanPrescriptionScreen(
                             }
 
                             // Secondary: Save to Vault without modifying daily schedule
-                            OutlinedButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = {
                                     val editedMeds = currentMedModels
                                     val editedLabs = currentLabModels
@@ -1171,7 +1135,6 @@ fun ScanPrescriptionScreen(
                                     .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("save_prescription_button"),
-                                shape = RoundedCornerShape(MedZRadii.chip)
                             ) {
                                 Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1190,19 +1153,17 @@ fun ScanPrescriptionScreen(
 }
 
 private fun buildSyncedSchedule(
-    editedMeds: List<MedicationItem>,
-    existingScheduleDrafts: List<ScheduledMedication>
+    editedMeds: List<MedicationItem>
 ): List<ScheduledMedication> {
     if (editedMeds.isEmpty()) return emptyList()
-    return editedMeds.mapIndexed { idx, med ->
+    return editedMeds.map { med ->
         val displayName = listOf(med.name, med.strength).filter { it.isNotBlank() }.joinToString(" ")
         val instructions = listOf(med.frequency, med.timing, med.duration).filter { it.isNotBlank() }.joinToString(" • ")
-        val existingSlots = existingScheduleDrafts.getOrNull(idx)?.slots
         ScheduledMedication(
             name = displayName,
             dosage = med.dosage,
             instructions = instructions,
-            slots = existingSlots ?: MedicationScheduleParser.parseSlots(med.frequency, med.timing, med.name)
+            slots = MedicationScheduleParser.parseSlots(med.frequency, med.timing)
         )
     }
 }

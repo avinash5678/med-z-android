@@ -1,12 +1,12 @@
 package com.example.data.repository
 
-import android.content.Context
 import com.example.data.model.Appointment
 import com.example.data.model.HealthMetric
 import com.example.data.model.HealthRecord
 import com.example.data.model.Prescription
 import com.example.data.model.UserProfile
 import com.example.util.ClinicalEvaluator
+import com.example.util.ScheduledMedication
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -51,7 +51,7 @@ data class SharedHealthState(
     val fullDisplayName: String
         get() = userProfile?.fullName?.takeIf { it.isNotBlank() }
             ?: authDisplayName?.takeIf { it.isNotBlank() }
-            ?: "Med Z Member"
+            ?: ""
 
     // Per-metric newest readings resolved strictly by actual measurement timestamp across all sources
     val latestHeartRateMetric: HealthMetric? get() = metrics.filter { it.heartRate != null }.maxByOrNull { it.effectiveRecordedAtMs }
@@ -67,6 +67,11 @@ data class SharedHealthState(
 
     val activePrescriptions: List<Prescription>
         get() = prescriptions.filter { it.status == "active" }
+
+    fun activeSchedule(items: List<ScheduledMedication>): List<ScheduledMedication> {
+        val activeIds = activePrescriptions.map { it.id }.toSet()
+        return items.filter { it.slots.isNotEmpty() && (it.prescriptionId == null || it.prescriptionId in activeIds) }
+    }
 
     fun metricsInRange(days: Int): List<HealthMetric> = ClinicalEvaluator.filterMetricsByDays(metrics, days)
 
@@ -94,6 +99,7 @@ data class SharedHealthState(
                 JSONObject().apply {
                     put("date", m.date)
                     put("heartRateBpm", m.heartRate)
+                    put("rrIntervalsMs", org.json.JSONArray(m.measuredIntervals))
                     put("bloodPressureSysMmHg", m.bloodPressureSys)
                     put("bloodPressureDiaMmHg", m.bloodPressureDia)
                     put("bloodGlucoseMgDl", m.bloodSugar)
@@ -158,21 +164,13 @@ data class SharedHealthState(
 }
 
 class HealthStore(
-    private val context: Context,
     private val userId: String,
     private val firestoreRepository: HealthDataRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listenJob: Job? = null
 
-    private val _state = MutableStateFlow(
-        SharedHealthState(
-            authDisplayName = Firebase.auth.currentUser?.displayName,
-            authEmail = Firebase.auth.currentUser?.email,
-            authPhotoUrl = Firebase.auth.currentUser?.photoUrl?.toString(),
-            isLoading = true
-        )
-    )
+    private val _state = MutableStateFlow(SharedHealthState())
     val state: StateFlow<SharedHealthState> = _state.asStateFlow()
 
     init {
@@ -186,16 +184,16 @@ class HealthStore(
     private fun start() {
         listenJob?.cancel()
         listenJob = scope.launch {
+            val owner = if (firestoreRepository is LocalFamilyDataRepository) null
+                else Firebase.auth.currentUser?.takeIf { it.uid == userId }
             _state.value = _state.value.copy(
                 isLoading = true,
                 errorMessage = null,
-                authDisplayName = Firebase.auth.currentUser?.displayName,
-                authEmail = Firebase.auth.currentUser?.email,
-                authPhotoUrl = Firebase.auth.currentUser?.photoUrl?.toString()
+                authDisplayName = owner?.displayName,
+                authEmail = owner?.email,
+                authPhotoUrl = owner?.photoUrl?.toString()
             )
 
-            // Run one-time purge of any legacy seeded sample records before displaying data
-            firestoreRepository.purgeLegacySampleDataOnce(context, userId)
 
             launch {
                 firestoreRepository.observeUserProfile(userId)

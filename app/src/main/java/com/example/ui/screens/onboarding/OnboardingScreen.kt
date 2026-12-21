@@ -1,5 +1,8 @@
 package com.example.ui.screens.onboarding
 
+import com.example.ui.components.ink
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,15 +22,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,11 +101,12 @@ fun OnboardingScreen(
                     color = colors.inkPrimary
                 )
             }
-            TextButton(
+            GlassButton(
+                variant = Glass.Clear,
                 onClick = onSkip,
                 modifier = Modifier.testTag("onboarding_skip_button")
             ) {
-                Text("Skip for now", color = colors.inkSecondary)
+                Text("Skip for now", color = colors.inkPrimary)
             }
         }
 
@@ -232,7 +233,7 @@ fun OnboardingScreen(
             }
         }
 
-        Button(
+        GlassButton(
             onClick = {
                 onComplete(
                     fullName.trim(),
@@ -244,11 +245,6 @@ fun OnboardingScreen(
                 )
             },
             enabled = consentChecked && !isSaving,
-            shape = RoundedCornerShape(MedZRadii.chip),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.tabActiveBg,
-                contentColor = colors.tabActiveIcon
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
@@ -257,7 +253,7 @@ fun OnboardingScreen(
             if (isSaving) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    color = colors.tabActiveIcon,
+                    color = Glass.Primary.ink,
                     strokeWidth = 2.dp
                 )
             } else {

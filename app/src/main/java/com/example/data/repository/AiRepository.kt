@@ -47,8 +47,8 @@ data class PrescriptionAnalysisResult(
 object PrescriptionJsonParser {
     fun parse(jsonString: String): PrescriptionAnalysisResult {
         val json = JSONObject(jsonString)
-        val doctorName = json.optString("doctorName", "Attending Physician").ifBlank { "Attending Physician" }
-        val diagnosis = json.optString("diagnosis", "Clinical Evaluation")
+        val doctorName = json.optString("doctorName")
+        val diagnosis = json.optString("diagnosis")
         val date = json.optString("date", "")
         val generalAdvice = json.optString("generalAdvice", "")
         val followUp = json.optString("followUp", "")
@@ -64,8 +64,8 @@ object PrescriptionJsonParser {
                     MedicationItem(
                         name = name,
                         strength = medObj.optString("strength", "").trim(),
-                        dosage = medObj.optString("dosage", "As directed").trim(),
-                        frequency = medObj.optString("frequency", "Daily").trim(),
+                        dosage = medObj.optString("dosage").trim(),
+                        frequency = medObj.optString("frequency").trim(),
                         duration = medObj.optString("duration", "").trim(),
                         timing = medObj.optString("timing", "").trim(),
                         instructions = medObj.optString("instructions", "").trim()
@@ -100,6 +100,13 @@ object PrescriptionJsonParser {
             followUp = followUp
         )
     }
+}
+
+fun Exception.aiErrorMessage(fallback: String): String {
+    val detail = message.orEmpty().lowercase()
+    return if (listOf("api key", "api_key", "permission_denied", "not configured", "not enabled").any { it in detail }) {
+        "AI is unavailable. Check the Firebase AI configuration and API access."
+    } else fallback
 }
 
 class AiRepository {
@@ -188,7 +195,7 @@ class AiRepository {
         )
 
     private val primaryPrescriptionModel by lazy {
-        buildPrescriptionModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+        buildPrescriptionModel(modelName = "gemini-3.8-flash", level = ThinkingLevel.LOW)
     }
 
     private val fallbackPrescriptionModel by lazy {
@@ -224,12 +231,12 @@ class AiRepository {
             succeededPrimary = true
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary chat model timed out; failing over to flash-lite", e)
+            Log.w(TAG, "Primary chat model timed out; failing over to flash-lite")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientChatError(e)) throw e
-            Log.w(TAG, "Primary chat model hit transient error; failing over to flash-lite", e)
+            Log.w(TAG, "Primary chat model hit transient error; failing over to flash-lite")
         }
 
         if (!succeededPrimary) {
@@ -257,7 +264,7 @@ class AiRepository {
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary Rx model timed out; failing over to flash-lite", e)
+            Log.w(TAG, "Primary Rx model timed out; failing over to flash-lite")
             withTimeout(35_000L) {
                 val buf = StringBuilder()
                 fallbackPrescriptionModel.generateContentStream(inputContent).collect { chunk ->
@@ -269,7 +276,7 @@ class AiRepository {
             throw e
         } catch (e: Exception) {
             if (!isTransientChatError(e)) throw e
-            Log.w(TAG, "Primary Rx model hit transient error; failing over to flash-lite", e)
+            Log.w(TAG, "Primary Rx model hit transient error; failing over to flash-lite")
             withTimeout(35_000L) {
                 val buf = StringBuilder()
                 fallbackPrescriptionModel.generateContentStream(inputContent).collect { chunk ->
@@ -530,7 +537,7 @@ class AiRepository {
         )
 
     suspend fun extractLabReportFromImage(bitmap: Bitmap): LabReportAnalysisResult {
-        val primary = buildLabReportModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+        val primary = buildLabReportModel("gemini-3.8-flash", ThinkingLevel.LOW)
         val fallback = buildLabReportModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
         val inputContent = content {
             image(bitmap)
@@ -568,7 +575,7 @@ object LabReportJsonParser {
     fun parse(jsonString: String): LabReportAnalysisResult {
         val json = JSONObject(jsonString)
         return LabReportAnalysisResult(
-            reportTitle = json.optString("reportTitle", "Lab Report").trim().ifBlank { "Lab Report" },
+            reportTitle = json.optString("reportTitle").trim(),
             labName = json.optString("labName", "").trim(),
             reportDate = json.optString("reportDate", "").trim(),
             biomarkersSummary = json.optString("biomarkersSummary", "").trim(),

@@ -1,7 +1,8 @@
 package com.example.ui.viewmodel
 
+import com.example.data.repository.aiErrorMessage
+
 import android.content.Context
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CareCategory
@@ -102,8 +103,8 @@ class DiscoveryViewModel(
 
     private val _uiState = MutableStateFlow(
         DiscoveryState(
-            medicines = discoveryRepository.sampleMedicines,
-            labTests = discoveryRepository.sampleLabTests
+            medicines = discoveryRepository.medicineGuide,
+            labTests = discoveryRepository.labGuide
         )
     )
     val uiState: StateFlow<DiscoveryState> = _uiState.asStateFlow()
@@ -264,16 +265,21 @@ class DiscoveryViewModel(
         }
     }
 
+    private var nearbyJob: kotlinx.coroutines.Job? = null
+
     private fun fetchNearby(category: CareCategory) {
         val state = _uiState.value
-        if (!state.hasAreaSelected || state.isLoadingNearby) return
+        if (!state.hasAreaSelected) return
         val area = state.locationLabel.orEmpty()
         val lat = state.locationLat
         val lng = state.locationLng
         val spec = if (category == CareCategory.DOCTORS) state.selectedSpecialty else null
 
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoadingNearby = true, nearbyError = null)
+        nearbyJob?.cancel()
+        nearbyJob = viewModelScope.launch {
+            _uiState.value = state.copy(isLoadingNearby = true, nearbyError = null,
+                nearbyLabs = if (category == CareCategory.LABS) emptyList() else state.nearbyLabs,
+                nearbyDoctors = if (category == CareCategory.DOCTORS) emptyList() else state.nearbyDoctors)
             try {
                 val result = aiRepository.findNearbyCare(
                     category = category,
@@ -305,12 +311,12 @@ class DiscoveryViewModel(
                         } else null
                     )
                 }
+            } catch (_: TimeoutCancellationException) {
+                _uiState.value = _uiState.value.copy(isLoadingNearby = false, nearbyError = "Search timed out. Retry when connected.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Nearby lookup failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Couldn't load nearby listings. Check your internet connection and retry."
+                val msg = e.aiErrorMessage("Couldn't load nearby listings. Check your internet connection and retry.")
                 _uiState.value = _uiState.value.copy(
                     isLoadingNearby = false,
                     nearbyError = msg
@@ -380,8 +386,7 @@ class DiscoveryViewModel(
             } catch (e: Exception) {
                 if (_uiState.value.selectedMedicine?.name == medicineName) {
                     _uiState.value = _uiState.value.copy(
-                        aiInsightError = e.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: "Unable to load AI overview. Please check your connection and retry.",
+                        aiInsightError = e.aiErrorMessage("Unable to load AI overview. Check your connection and retry."),
                         isAiLoading = false
                     )
                 }
@@ -393,7 +398,7 @@ class DiscoveryViewModel(
         val query = queryInput.trim().lowercase()
         val category = _uiState.value.selectedCategory
 
-        val filteredMeds = discoveryRepository.sampleMedicines.filter { med ->
+        val filteredMeds = discoveryRepository.medicineGuide.filter { med ->
             val matchesQuery = query.isEmpty() ||
                 med.name.lowercase().contains(query) ||
                 med.genericName.lowercase().contains(query) ||
@@ -402,7 +407,7 @@ class DiscoveryViewModel(
             matchesQuery && matchesCategory
         }
 
-        val filteredLabs = discoveryRepository.sampleLabTests.filter { test ->
+        val filteredLabs = discoveryRepository.labGuide.filter { test ->
             val matchesQuery = query.isEmpty() ||
                 test.testName.lowercase().contains(query) ||
                 test.description.lowercase().contains(query)

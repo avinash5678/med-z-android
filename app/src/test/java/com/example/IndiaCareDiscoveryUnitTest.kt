@@ -23,29 +23,20 @@ import org.robolectric.annotation.Config
 class IndiaCareDiscoveryUnitTest {
 
     @Test
-    fun discoveryCatalog_usesOnlyInrPricesAndIncludesAllIndianPanels() {
+    fun discoveryCatalog_labelsEducationalIndianPanels() {
         val repo = DiscoveryRepository()
 
-        assertTrue(repo.sampleMedicines.isNotEmpty())
-        assertTrue(repo.sampleLabTests.isNotEmpty())
+        assertTrue(repo.medicineGuide.isNotEmpty())
+        assertTrue(repo.labGuide.isNotEmpty())
 
-        repo.sampleMedicines.forEach { med ->
-            assertFalse("Medicine ${med.name} must not contain USD", med.priceEstimate.contains('$'))
-            assertTrue("Medicine ${med.name} must use INR", med.priceEstimate.contains('₹'))
-        }
-
-        repo.sampleLabTests.forEach { test ->
-            assertFalse("Lab test ${test.testName} must not contain USD", test.priceEstimate.contains('$'))
-            assertTrue("Lab test ${test.testName} must use INR", test.priceEstimate.contains('₹'))
-        }
-
-        val combinedNames = repo.sampleLabTests.joinToString(" | ") { it.testName.lowercase() }
+        assertTrue(DiscoveryRepository.GUIDE_NOTICE.contains("educational"))
+        val combinedNames = repo.labGuide.joinToString(" | ") { it.testName.lowercase() }
         listOf("cbc", "hba1c", "lipid profile", "liver function", "kidney function", "thyroid", "vitamin d", "vitamin b12")
             .forEach { expected ->
                 assertTrue("Expected panel '$expected' in India catalog", combinedNames.contains(expected))
             }
 
-        assertTrue(DiscoveryRepository.INDIA_PRICE_DISCLAIMER.contains("India"))
+        assertTrue(DiscoveryRepository.GUIDE_NOTICE.contains("India"))
     }
 
     @Test
@@ -103,7 +94,7 @@ class IndiaCareDiscoveryUnitTest {
             usedMapsGrounding = true
         )
 
-        assertEquals(2, places.size)
+        assertEquals(1, places.size)
         val first = places[0]
         assertEquals("Example Diagnostic Lab", first.name)
         assertEquals(4.6, first.rating ?: 0.0, 0.001)
@@ -113,16 +104,10 @@ class IndiaCareDiscoveryUnitTest {
         assertEquals("https://www.google.com/maps/place/example", first.mapsUri)
         assertEquals("Google Maps", first.sourceLabel)
 
-        val second = places[1]
-        assertNull(second.rating)
-        assertNull(second.reviewCount)
-        assertNull(second.isNablAccredited)
-        assertNull(second.homeCollectionAvailable)
-        assertNull(second.address)
     }
 
     @Test
-    fun nearbyCareParser_fallsBackStrictlyToGroundingChunksWhenProseReturned() {
+    fun nearbyCareParser_rejectsProseAndDirectoryLinks() {
         val sources = listOf(
             GroundingSourceLink(title = "Verified Clinic A", uri = "https://maps.app.goo.gl/abc123"),
             GroundingSourceLink(title = "Info Directory", uri = "https://example.org/list"),
@@ -137,13 +122,7 @@ class IndiaCareDiscoveryUnitTest {
             usedMapsGrounding = false
         )
 
-        assertEquals(2, places.size)
-        assertEquals("Verified Clinic A", places[0].name)
-        assertEquals("Cardiologist", places[0].categoryOrSpecialty)
-        assertEquals("https://maps.app.goo.gl/abc123", places[0].mapsUri)
-        assertNull(places[0].rating)
-        assertNull(places[1].mapsUri)
-        assertEquals("Web listing", places[1].sourceLabel)
+        assertTrue(places.isEmpty())
     }
 
     @Test

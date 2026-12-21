@@ -1,10 +1,17 @@
 package com.example.ui.screens.home
 
-import androidx.compose.animation.animateColorAsState
+import com.example.ui.components.ink
+import com.example.ui.components.glassClick
+import com.example.ui.components.glass
+import com.example.ui.components.GlassButton
+import com.example.ui.components.FrostedBackdrop
+import com.example.ui.components.recordBackdrop
+import com.example.ui.components.rememberGlassBackdrop
+import com.example.ui.components.Glass
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +28,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,11 +39,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Biotech
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.outlined.Medication
@@ -43,14 +50,10 @@ import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Watch
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,22 +63,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -89,13 +99,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.Appointment
-import com.example.data.model.MetricSource
 import com.example.data.model.Prescription
 import com.example.data.repository.SharedHealthState
 import com.example.ui.components.AnimatedVitalNumber
 import com.example.ui.components.BentoTile
-import com.example.ui.components.EcgWaveformCanvas
 import com.example.ui.components.ErrorRetryCard
+import com.example.ui.components.Icon3DName
 import com.example.ui.components.LogSymptomBottomSheet
 import com.example.ui.components.MedZBrandLogo
 import com.example.ui.components.MedZCard
@@ -103,6 +112,7 @@ import com.example.ui.components.RoundIconButton
 import com.example.ui.components.SkeletonBox
 import com.example.ui.components.SourceBadge
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.motionAllowed
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
@@ -114,12 +124,14 @@ import com.example.util.DoseLogStatus
 import com.example.util.DoseSlot
 import com.example.util.ScheduledMedication
 import com.example.util.SymptomJournalParser
-import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlinx.coroutines.flow.StateFlow
 
-private val HomeInsetCorner = 20.dp
+private val HomeInsetCorner = MedZRadii.card
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -140,7 +152,6 @@ fun HomeScreen(
     watchStatusSummary: String = "Connect watch",
     onNavigateToSmartwatch: () -> Unit = {},
     appPreferences: AppPreferences? = null,
-    isDemoStreamActive: Boolean = false,
     liveWatchBpmFlow: StateFlow<Int?>? = null,
     topRightProfileAction: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
@@ -183,32 +194,43 @@ fun HomeScreen(
     val nextAppointment = state.upcomingAppointments.firstOrNull()
     val recentPrescriptions = state.prescriptions.take(3)
     val hasNotificationDot = nextAppointment != null || state.activePrescriptions.isNotEmpty() || outOfRangeAlert != null
-    val hrIsDemo = latestHrMetric?.source == MetricSource.DEMO_STREAM
     val appSettings = appPreferences?.state?.collectAsState()?.value
 
-    val todayFormatted = remember {
-        SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+    val todayFormatted by androidx.compose.runtime.produceState("") {
+        while (true) {
+            value = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+            kotlinx.coroutines.delay(60_000 - System.currentTimeMillis() % 60_000)
+        }
     }
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val topHeaderPaddingDp = with(density) { headerHeightPx.toDp() }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.backgroundBrush)
     ) {
+        HomeIosHeader(
+            firstName = state.firstName,
+            dateSubtitle = todayFormatted,
+            photoUrl = state.authPhotoUrl,
+            fullDisplayName = state.fullDisplayName,
+            hasNotificationDot = hasNotificationDot,
+            onNavigateToProfile = onNavigateToProfile,
+            onToggleTheme = onToggleTheme,
+            onOpenNotifications = { showNotificationsSheet = true },
+            topRightProfileAction = topRightProfileAction
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .testTag("home_screen_list"),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = (topHeaderPaddingDp + 12.dp).coerceAtLeast(12.dp),
-                bottom = 120.dp
+                top = 12.dp,
+                bottom = 116.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Editorial Summary Headline & Watch / Symptom Quick Chips
             item(key = "home_headline") {
@@ -223,32 +245,18 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_brand_logo")
                         )
                         Text(
-                            text = "Summary",
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp
-                            ),
+                            text = "Heart Health",
+                            style = MaterialTheme.typography.headlineLarge,
                             color = colors.inkPrimary
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (colors.visualTheme == MedZVisualTheme.PASTEL) {
-                            "Pastel Bento • Vitals & daily care"
-                        } else {
-                            "Minimal Orange • Vitals & daily care"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SmartwatchStatusChip(
                             baseSummary = watchStatusSummary,
-                            isDemoStreamActive = isDemoStreamActive,
                             liveWatchBpmFlow = liveWatchBpmFlow,
                             onClick = onNavigateToSmartwatch
                         )
@@ -260,10 +268,7 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .background(colors.cardSurface)
-                                    .border(0.75.dp, colors.divider.copy(alpha = 0.7f), RoundedCornerShape(MedZRadii.chip))
-                                    .clickable { showSymptomSheet = true }
+                                    .glassClick(Glass.Clear) { showSymptomSheet = true }
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .testTag("home_log_symptom_button"),
                                 verticalAlignment = Alignment.CenterVertically
@@ -293,43 +298,6 @@ fun HomeScreen(
                 }
             }
 
-            // Opt-in Demo Stream Active Banner (strictly local-only simulated readings)
-            if (isDemoStreamActive) {
-                item(key = "home_demo_banner") {
-                    MedZCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_demo_stream_banner"),
-                        containerColor = colors.statusCaution.copy(alpha = 0.12f),
-                        cornerRadius = HomeInsetCorner,
-                        border = BorderStroke(0.75.dp, colors.statusCaution.copy(alpha = 0.4f)),
-                        onClick = onNavigateToSmartwatch
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Science,
-                                contentDescription = "Demo Stream Active",
-                                tint = colors.statusCaution,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Demo Stream Active — showing local simulated watch data only.",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.inkPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
             // Critical Out-of-Range Vital Alert Banner (real values only)
             if (outOfRangeAlert != null) {
                 item(key = "home_out_of_range") {
@@ -337,7 +305,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("home_out_of_range_alert"),
-                        containerColor = colors.danger.copy(alpha = 0.11f),
+                        glassVariant = Glass.Alert,
                         cornerRadius = HomeInsetCorner,
                         border = BorderStroke(0.75.dp, colors.danger.copy(alpha = 0.4f))
                     ) {
@@ -346,7 +314,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.WarningAmber,
                                     contentDescription = "Out of range vital alert",
-                                    tint = colors.danger,
+                                    tint = Glass.Alert.ink,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -365,13 +333,9 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             val emergencyNum = extractPhoneNumber(state.userProfile?.emergencyContact)
-                            Button(
+                            GlassButton(
+                                variant = Glass.Alert,
                                 onClick = { onCallEmergency(emergencyNum ?: "112") },
-                                shape = RoundedCornerShape(MedZRadii.chip),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.danger,
-                                    contentColor = Color.White
-                                ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Icon(
@@ -406,8 +370,8 @@ fun HomeScreen(
                     SkeletonBox(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(332.dp),
-                        cornerRadius = 24.dp
+                            .height(366.dp),
+                        cornerRadius = MedZRadii.hero
                     )
                 }
                 item(key = "home_skeleton_bento") {
@@ -424,14 +388,15 @@ fun HomeScreen(
                     HeartHeroStage(
                         heartRate = latestHr,
                         liveWatchBpmFlow = liveWatchBpmFlow,
-                        isDemoStreamActive = isDemoStreamActive,
                         hrUpdatedLabel = hrUpdatedLabel,
                         hrSourceLabel = hrSourceLabel,
-                        hrIsDemo = hrIsDemo,
                         bpSys = latestBpSys,
                         bpDia = latestBpDia,
                         bpUpdatedLabel = bpUpdatedLabel,
-                        computedHrvMs = if (latestHr != null) computedHrv else null,
+                        computedHrvMs = computedHrv,
+                        stress = remember(appSettings?.symptomLogs) {
+                            SymptomJournalParser.latestStress(appSettings?.symptomLogs.orEmpty())
+                        },
                         overallStatusLabel = overallStatus.label,
                         overallStatusSeverity = overallStatus.severity,
                         onMeasureClick = onNavigateToEcg,
@@ -448,8 +413,8 @@ fun HomeScreen(
                         ) {
                             BentoTile(
                                 title = "Scan Rx",
-                                subtitle = "AI parser",
-                                icon = Icons.Outlined.DocumentScanner,
+                                subtitle = "Read prescription",
+                                icon = Icon3DName.SCAN_RX,
                                 containerColor = colors.bentoMint,
                                 onClick = onNavigateToScan,
                                 modifier = Modifier.weight(1f)
@@ -457,7 +422,7 @@ fun HomeScreen(
                             BentoTile(
                                 title = "Track Health",
                                 subtitle = "Vitals & trends",
-                                icon = Icons.Outlined.MonitorHeart,
+                                icon = Icon3DName.TRACK_HEALTH,
                                 containerColor = colors.bentoSky,
                                 onClick = onNavigateToHealth,
                                 modifier = Modifier.weight(1f)
@@ -470,7 +435,7 @@ fun HomeScreen(
                             BentoTile(
                                 title = "Medicines",
                                 subtitle = "Tracker & guide",
-                                icon = Icons.Outlined.Medication,
+                                icon = Icon3DName.MEDICINES,
                                 containerColor = colors.bentoButter,
                                 onClick = onNavigateToMedicines,
                                 modifier = Modifier.weight(1f)
@@ -478,7 +443,7 @@ fun HomeScreen(
                             BentoTile(
                                 title = "Lab Tests",
                                 subtitle = "Labs & doctors",
-                                icon = Icons.Outlined.Biotech,
+                                icon = Icon3DName.LAB_TESTS,
                                 containerColor = colors.bentoGray,
                                 onClick = onNavigateToLabTests,
                                 modifier = Modifier.weight(1f)
@@ -498,9 +463,9 @@ fun HomeScreen(
 
                 // Today's Medications iOS Checklist Card
                 if (appPreferences != null) {
-                    item(key = "home_todays_meds") {
+                    item(key = "home_todays_meds_$todayFormatted") {
                         TodaysMedicationsCard(
-                            scheduledMedications = appSettings?.scheduledMedications.orEmpty(),
+                            scheduledMedications = state.activeSchedule(appSettings?.scheduledMedications.orEmpty()),
                             doseLogRevision = appSettings?.doseLogRevision ?: 0,
                             userAllergies = state.userProfile?.allergies,
                             getDoseStatus = { medId, slot -> appPreferences.getDoseLogStatus(medId, slot) },
@@ -529,8 +494,7 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(MedZRadii.chip))
-                                .clickable(onClick = onNavigateToPrescriptionHistory)
+                                .glassClick(Glass.Clear, onClick = onNavigateToPrescriptionHistory)
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -563,22 +527,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // Sticky Frosted-Glass iOS Top Header
-        HomeIosHeader(
-            firstName = state.firstName,
-            dateSubtitle = todayFormatted,
-            photoUrl = state.authPhotoUrl,
-            fullDisplayName = state.fullDisplayName,
-            hasNotificationDot = hasNotificationDot,
-            onNavigateToProfile = onNavigateToProfile,
-            onToggleTheme = onToggleTheme,
-            onOpenNotifications = { showNotificationsSheet = true },
-            topRightProfileAction = topRightProfileAction,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .onSizeChanged { headerHeightPx = it.height }
-        )
     }
 
     if (showNotificationsSheet) {
@@ -607,7 +555,7 @@ fun HomeScreen(
                 } else {
                     if (outOfRangeAlert != null) {
                         MedZCard(
-                            containerColor = colors.danger.copy(alpha = 0.14f),
+                            glassVariant = Glass.Alert,
                             cornerRadius = HomeInsetCorner,
                             onClick = {
                                 showNotificationsSheet = false
@@ -618,7 +566,7 @@ fun HomeScreen(
                                 Text(
                                     text = "Vital Threshold Alert",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = colors.danger,
+                                    color = Glass.Alert.ink,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -714,7 +662,7 @@ private fun HomeIosHeader(
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
-    val headerBg = colors.tabBarBg
+    val headerBg = colors.canvasTop.copy(alpha = 0.96f)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -788,7 +736,6 @@ private fun HomeIosHeader(
                     topRightProfileAction()
                 }
             }
-            HorizontalDivider(thickness = 0.75.dp, color = colors.divider.copy(alpha = 0.85f))
         }
     }
 }
@@ -799,27 +746,22 @@ private fun HomeIosHeader(
 @Composable
 private fun SmartwatchStatusChip(
     baseSummary: String,
-    isDemoStreamActive: Boolean,
     liveWatchBpmFlow: StateFlow<Int?>?,
     onClick: () -> Unit
 ) {
     val colors = MedZTheme.colors
     val liveBpm by liveWatchBpmFlow?.collectAsState() ?: remember { mutableStateOf(null) }
-    val label = remember(baseSummary, isDemoStreamActive, liveBpm) {
+    val label = remember(baseSummary, liveBpm) {
         when {
-            liveBpm != null && isDemoStreamActive -> "Smartwatch • Demo ${liveBpm} bpm"
-            liveBpm != null -> "Smartwatch • Live ${liveBpm} bpm"
-            else -> "Smartwatch • $baseSummary"
+            liveBpm != null -> "Live ${liveBpm} bpm"
+            else -> baseSummary
         }
     }
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(MedZRadii.chip))
-            .background(colors.cardSurface)
-            .border(0.75.dp, colors.divider.copy(alpha = 0.7f), RoundedCornerShape(MedZRadii.chip))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .glassClick(Glass.Clear, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("home_smartwatch_shortcut"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -854,30 +796,65 @@ private fun extractPhoneNumber(contact: String?): String? {
     return if (digits.count { it.isDigit() } >= 7) digits else null
 }
 
+internal fun heartScale(phase: Double, hasReading: Boolean): Float {
+    fun peak(start: Double, width: Double) =
+        if (phase in start..start + width) (1 - cos(2 * PI * (phase - start) / width)) / 2 else 0.0
+    return (1 + if (hasReading) .037 * peak(0.0, .24) + .019 * peak(.27, .19) else .016 * peak(0.0, 1.0)).toFloat()
+}
+
 @Composable
 private fun HeartHeroStage(
     heartRate: Int?,
     liveWatchBpmFlow: StateFlow<Int?>?,
-    isDemoStreamActive: Boolean,
     hrUpdatedLabel: String?,
     hrSourceLabel: String?,
-    hrIsDemo: Boolean = false,
     bpSys: Int?,
     bpDia: Int?,
     bpUpdatedLabel: String?,
     computedHrvMs: Int?,
+    stress: String,
     overallStatusLabel: String,
     overallStatusSeverity: ClinicalSeverity,
     onMeasureClick: () -> Unit,
     onHealthClick: () -> Unit
 ) {
     val colors = MedZTheme.colors
-    val stageBg = if (colors.visualTheme == MedZVisualTheme.PASTEL) {
-        colors.bentoMint
-    } else {
-        Color(0xFFF3F3F5)
+    val pastel = colors.visualTheme == MedZVisualTheme.PASTEL
+    val heart = painterResource(R.drawable.img_heart_hero_1796569738601)
+    val live by liveWatchBpmFlow?.collectAsState() ?: remember { mutableStateOf(null) }
+    val rate by rememberUpdatedState(live ?: heartRate)
+    var visible by remember { mutableStateOf(false) }
+    val visibility = Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+    val animate = motionAllowed() && visible
+    var scale by remember(animate) { mutableFloatStateOf(1f) }
+    if (animate) LaunchedEffect(Unit) {
+        var previous = withInfiniteAnimationFrameNanos { it }
+        var phase = 0.0
+        var tempo = rate?.coerceIn(40, 108)?.toDouble() ?: 12.0
+        while (true) {
+            val now = withInfiniteAnimationFrameNanos { it }
+            val seconds = ((now - previous) / 1e9).coerceAtMost(.05)
+            previous = now
+            val bpm = rate?.takeIf { it > 0 }?.coerceIn(40, 108)
+            tempo += ((bpm ?: 12) - tempo) * seconds * 4
+            phase = (phase + seconds * tempo / 60) % 1
+            scale = heartScale(phase, bpm != null)
+        }
     }
-
+    val filter = remember(pastel) {
+        val matrix = ColorMatrix()
+        if (pastel) {
+            matrix.setToSaturation(0f)
+            for (i in 0..2) matrix[i, 4] = 60f
+        } else {
+            // Keep the red model opaque while hiding the JPEG's gray backdrop.
+            matrix[3, 0] = 10f
+            matrix[3, 1] = -10f
+            matrix[3, 3] = 0f
+            matrix[3, 4] = -20f
+        }
+        ColorFilter.colorMatrix(matrix)
+    }
     val statusColor = when (overallStatusSeverity) {
         ClinicalSeverity.GOOD -> colors.statusGood
         ClinicalSeverity.CAUTION -> colors.statusCaution
@@ -885,206 +862,170 @@ private fun HeartHeroStage(
         ClinicalSeverity.NEUTRAL -> colors.inkSecondary
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(336.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .border(0.75.dp, colors.divider.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
-            .background(stageBg)
-            .testTag("home_heart_hero_stage")
-    ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_heart_hero_1796569738601),
-            contentDescription = "3D anatomical heart visual",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 28.dp)
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to stageBg.copy(alpha = 0.25f),
-                        0.55f to Color.Transparent,
-                        1f to stageBg.copy(alpha = 0.74f)
-                    )
-                )
-        )
-
-        // Top overlay chips: Computed Status + Tap Pulse button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(colors.cardGlass)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = overallStatusLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.inkPrimary
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(colors.tabActiveBg)
-                    .clickable(onClick = onMeasureClick)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .testTag("home_measure_ecg_button"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Tap Pulse Timer",
-                    tint = colors.tabActiveIcon,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Tap Pulse",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.tabActiveIcon
-                )
-            }
+    val heroBackdrop = rememberGlassBackdrop(!pastel)
+    val pulseButton: @Composable () -> Unit = {
+        Box(Modifier.minimumInteractiveComponentSize()) {
+            heroBackdrop?.let { FrostedBackdrop(it, Modifier.matchParentSize(), 14.dp, 1.6f) }
+            Text("Tap Pulse", style = MaterialTheme.typography.labelLarge, color = Glass.Primary.ink,
+                modifier = Modifier.glassClick(Glass.Primary, onClick = onMeasureClick)
+                    .padding(horizontal = 15.dp, vertical = 8.dp).testTag("home_measure_ecg_button"))
         }
+    }
+    val status: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+            Spacer(Modifier.width(6.dp))
+            Text(overallStatusLabel, style = MaterialTheme.typography.bodySmall, color = colors.inkPrimary)
+        }
+    }
 
-        // Bottom Floating Inset Glass Cards
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            // Left floating card: Isolated Live Watch BPM Leaf + ECG sparkline
-            MedZCard(
-                modifier = Modifier.weight(1f),
-                containerColor = colors.cardGlass,
-                cornerRadius = HomeInsetCorner,
-                onClick = onHealthClick
+    Column(Modifier.fillMaxWidth().testTag("home_heart_hero_stage")) {
+        if (pastel) {
+            Row(
+                Modifier.fillMaxWidth().background(colors.bentoMint, RoundedCornerShape(MedZRadii.hero)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                HomeLiveHeartRateCardBody(
-                    fallbackHeartRate = heartRate,
-                    liveWatchBpmFlow = liveWatchBpmFlow,
-                    isDemoStreamActive = isDemoStreamActive,
-                    hrUpdatedLabel = hrUpdatedLabel,
-                    hrSourceLabel = hrSourceLabel,
-                    hrIsDemo = hrIsDemo
-                )
-            }
-
-            // Right floating card: Real HRV (when >=3 real readings) OR Real BP OR Empty CTA
-            MedZCard(
-                modifier = Modifier.weight(1f),
-                containerColor = colors.cardGlass,
-                cornerRadius = HomeInsetCorner,
-                onClick = onHealthClick
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (computedHrvMs != null) "Heart Rate\nVariability" else "Blood\nPressure",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.inkPrimary
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.MonitorHeart,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(48.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.FavoriteBorder, null)
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (computedHrvMs != null && heartRate != null) {
-                        val stress = ClinicalEvaluator.evaluateStress(heartRate, computedHrvMs)
-                        Text(
-                            text = "Stress: ${stress.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.inkSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            AnimatedVitalNumber(
-                                targetValue = computedHrvMs,
-                                style = MaterialTheme.typography.headlineMedium,
+                    Text("Health", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF1C2A14))
+                    status()
+                    pulseButton()
+                }
+                Image(heart, "Anatomical heart", contentScale = ContentScale.Fit, colorFilter = filter,
+                    modifier = Modifier.weight(1f).height(192.dp).clip(RoundedCornerShape(MedZRadii.tile))
+                        .background(Color.White).then(visibility).graphicsLayer { scaleX = 1.66f * scale; scaleY = scaleX })
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Box(Modifier.fillMaxWidth()) {
+            if (!pastel) {
+                Box(Modifier.fillMaxWidth().height(304.dp).clipToBounds().then(visibility)) {
+                    val art = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = 2.12f * scale
+                        scaleY = 1.75f * scale
+                        rotationZ = 12f
+                        translationX = 16.dp.toPx()
+                    }
+                    Image(heart, "Anatomical heart", Modifier.recordBackdrop(heroBackdrop).then(art), contentScale = ContentScale.Fit, colorFilter = filter)
+                    Image(heart, null, Modifier.matchParentSize().drawWithContent {
+                        val middle = size.width / 2
+                        clipRect(right = middle - 6.dp.toPx(), top = 232.dp.toPx()) { this@drawWithContent.drawContent() }
+                        clipRect(left = middle + 6.dp.toPx(), top = 198.dp.toPx()) { this@drawWithContent.drawContent() }
+                    }.blur(20.dp).then(art), contentScale = ContentScale.Fit, colorFilter = filter)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        status()
+                        pulseButton()
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = if (pastel) 0.dp else 198.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Left floating card: Isolated Live Watch BPM Leaf + ECG sparkline
+                MedZCard(
+                    modifier = Modifier.weight(1f).padding(top = if (pastel) 0.dp else 34.dp).heightIn(min = 134.dp),
+                    containerColor = if (pastel) colors.cardNeutral else colors.cardGlass,
+                    cornerRadius = MedZRadii.tile,
+                    onClick = onHealthClick
+                ) {
+                    HomeLiveHeartRateCardBody(
+                        fallbackHeartRate = heartRate,
+                        liveWatchBpmFlow = liveWatchBpmFlow,
+                        hrUpdatedLabel = hrUpdatedLabel,
+                        hrSourceLabel = hrSourceLabel,
+                    )
+                }
+
+                // Right floating card: Real HRV (when >=3 real readings) OR Real BP OR Empty CTA
+                MedZCard(
+                    modifier = Modifier.weight(1f).heightIn(min = 134.dp),
+                    containerColor = if (pastel) colors.cardNeutral else colors.cardGlass,
+                    cornerRadius = MedZRadii.tile,
+                    onClick = onHealthClick
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (computedHrvMs == null && bpSys != null && bpDia != null) "Blood pressure" else "Heart rate\nvariability",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 color = colors.inkPrimary
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "ms",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSecondary,
-                                modifier = Modifier.padding(bottom = 3.dp)
+                            Icon(
+                                imageVector = Icons.Outlined.MonitorHeart,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                    } else if (bpSys != null && bpDia != null) {
-                        val bpAssessment = ClinicalEvaluator.evaluateBloodPressure(bpSys, bpDia)
-                        Text(
-                            text = bpUpdatedLabel?.let { "${bpAssessment.label} • $it" } ?: bpAssessment.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "$bpSys/$bpDia",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold,
-                                color = colors.inkPrimary
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "mmHg",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.inkSecondary,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "No data yet",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.inkMuted
-                        )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Log Reading",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accent
-                        )
+                        if (computedHrvMs != null && heartRate != null) {
+                            Text(
+                                text = "Stress · $stress",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkSecondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                AnimatedVitalNumber(
+                                    targetValue = computedHrvMs,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = colors.inkPrimary
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "ms",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
+                            }
+                        } else if (bpSys != null && bpDia != null) {
+                            val bpAssessment = ClinicalEvaluator.evaluateBloodPressure(bpSys, bpDia)
+                            Text(
+                                text = bpUpdatedLabel?.let { "${bpAssessment.label} • $it" } ?: bpAssessment.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = "$bpSys/$bpDia",
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "mmHg",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkSecondary,
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "No data yet",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.inkMuted
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Log Reading",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accent
+                            )
+                        }
                     }
                 }
             }
@@ -1099,17 +1040,13 @@ private fun HeartHeroStage(
 private fun HomeLiveHeartRateCardBody(
     fallbackHeartRate: Int?,
     liveWatchBpmFlow: StateFlow<Int?>?,
-    isDemoStreamActive: Boolean,
     hrUpdatedLabel: String?,
     hrSourceLabel: String?,
-    hrIsDemo: Boolean
 ) {
     val colors = MedZTheme.colors
     val liveTickBpm by liveWatchBpmFlow?.collectAsState() ?: remember { mutableStateOf(null) }
     val activeHeartRate = liveTickBpm ?: fallbackHeartRate
-    val activeIsDemo = (liveTickBpm != null && isDemoStreamActive) || (liveTickBpm == null && hrIsDemo)
     val activeSourceLabel = when {
-        liveTickBpm != null && isDemoStreamActive -> "Demo"
         liveTickBpm != null -> "Watch"
         else -> hrSourceLabel
     }
@@ -1129,12 +1066,8 @@ private fun HomeLiveHeartRateCardBody(
             if (activeSourceLabel != null && activeHeartRate != null) {
                 SourceBadge(
                     label = activeSourceLabel,
-                    containerColor = if (activeIsDemo) {
-                        colors.statusCaution.copy(alpha = 0.22f)
-                    } else {
-                        colors.iconButtonBg
-                    },
-                    contentColor = if (activeIsDemo) colors.statusCaution else colors.inkPrimary
+                    containerColor = colors.iconButtonBg,
+                    contentColor = colors.inkPrimary
                 )
             }
         }
@@ -1174,7 +1107,7 @@ private fun HomeLiveHeartRateCardBody(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "No device",
+                    text = "No reading",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkMuted,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -1182,15 +1115,6 @@ private fun HomeLiveHeartRateCardBody(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        EcgWaveformCanvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp),
-            lineColor = colors.accent,
-            cycles = 1.8f,
-            strokeWidth = 1.8.dp,
-            isFlatLine = activeHeartRate == null
-        )
     }
 }
 
@@ -1201,7 +1125,6 @@ private fun DoctorStripCard(
     onOpenRecords: () -> Unit
 ) {
     val colors = MedZTheme.colors
-    val buttonBg = Color.White
 
     MedZCard(
         modifier = Modifier
@@ -1246,7 +1169,6 @@ private fun DoctorStripCard(
                     icon = Icons.Outlined.ChatBubbleOutline,
                     contentDescription = "Ask Med Z about visit",
                     onClick = onChatClick,
-                    containerColor = buttonBg,
                     size = 40.dp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1254,7 +1176,6 @@ private fun DoctorStripCard(
                     icon = Icons.Outlined.CalendarToday,
                     contentDescription = "View appointment details",
                     onClick = onOpenRecords,
-                    containerColor = buttonBg,
                     size = 40.dp
                 )
             } else {
@@ -1289,9 +1210,7 @@ private fun DoctorStripCard(
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .background(colors.accent.copy(alpha = 0.14f))
-                        .clickable(onClick = onOpenRecords)
+                        .glassClick(Glass.Primary, onClick = onOpenRecords)
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1299,7 +1218,7 @@ private fun DoctorStripCard(
                         text = "Schedule Visit",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = colors.accent
+                        color = Glass.Primary.ink
                     )
                 }
             }
@@ -1341,9 +1260,7 @@ private fun HomeCalmEmptyInsetCard(
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(colors.tabActiveBg)
-                    .clickable(onClick = onCtaClick)
+                    .glassClick(Glass.Primary, onClick = onCtaClick)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1351,7 +1268,7 @@ private fun HomeCalmEmptyInsetCard(
                     text = ctaLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = colors.tabActiveIcon
+                    color = Glass.Primary.ink
                 )
             }
         }
@@ -1447,7 +1364,6 @@ private fun TodaysMedicationsCard(
             med.slots.count { slot -> getDoseStatus(med.id, slot) == DoseLogStatus.TAKEN }
         }
     }
-    val rowGroupBg = Color(0xFFF2F2F7)
 
     MedZCard(
         modifier = Modifier
@@ -1508,9 +1424,6 @@ private fun TodaysMedicationsCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(rowGroupBg)
-                        .border(0.75.dp, colors.divider.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                         .clickable(onClick = onScanRx)
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1565,16 +1478,13 @@ private fun TodaysMedicationsCard(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(rowGroupBg)
-                                    .border(0.75.dp, colors.divider.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                             ) {
                                 slotMeds.forEachIndexed { idx, med ->
                                     if (idx > 0) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(start = 52.dp),
                                             thickness = 0.75.dp,
-                                            color = colors.divider.copy(alpha = 0.65f)
+                                            color = colors.divider
                                         )
                                     }
                                     val status = remember(med.id, slot, doseLogRevision) {
@@ -1586,11 +1496,7 @@ private fun TodaysMedicationsCard(
                                     val isTaken = status == DoseLogStatus.TAKEN
                                     val isMissed = status == DoseLogStatus.MISSED
 
-                                    val checkBg by animateColorAsState(
-                                        targetValue = if (isTaken) colors.statusGood else Color.Transparent,
-                                        animationSpec = tween(durationMillis = 180),
-                                        label = "dose_check_bg"
-                                    )
+                                    val checkBg = if (isTaken) colors.statusGood else Color.Transparent
                                     val checkScale by animateFloatAsState(
                                         targetValue = if (isTaken) 1f else 0.92f,
                                         animationSpec = spring(
@@ -1686,12 +1592,7 @@ private fun TodaysMedicationsCard(
                                             Row(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
-                                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                                    .background(
-                                                        if (isMissed) colors.statusCaution.copy(alpha = 0.2f)
-                                                        else colors.iconButtonBg.copy(alpha = 0.7f)
-                                                    )
-                                                    .clickable {
+                                                    .glassClick(if (isMissed) Glass.Butter else Glass.Clear) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         onSetDoseStatus(
                                                             med.id,
@@ -1714,15 +1615,14 @@ private fun TodaysMedicationsCard(
                                                     text = "Missed",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (isMissed) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isMissed) colors.statusCaution else colors.inkSecondary
+                                                    color = if (isMissed) Glass.Butter.ink else colors.inkPrimary
                                                 )
                                             }
 
                                             Box(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
-                                                    .clip(CircleShape)
-                                                    .clickable { onRemoveMedication(med.id) }
+                                                    .glassClick(Glass.Clear) { onRemoveMedication(med.id) }
                                                     .padding(6.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {

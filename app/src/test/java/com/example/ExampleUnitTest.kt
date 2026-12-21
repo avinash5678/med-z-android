@@ -20,20 +20,19 @@ class ExampleUnitTest {
     @Test
     fun discoveryRepository_loadsMedicinesAndLabTests() {
         val repo = DiscoveryRepository()
-        assertFalse(repo.sampleMedicines.isEmpty())
-        assertFalse(repo.sampleLabTests.isEmpty())
+        assertFalse(repo.medicineGuide.isEmpty())
+        assertFalse(repo.labGuide.isEmpty())
 
         // Validate medicine structure
-        val amox = repo.sampleMedicines.first { it.id == "med_1" }
+        val amox = repo.medicineGuide.first { it.id == "med_1" }
         assertEquals("Amoxicillin & Clavulanate", amox.name)
         assertEquals("Antibiotics", amox.category)
         assertTrue(amox.prescriptionRequired)
 
         // Validate lab test structure
-        val cbc = repo.sampleLabTests.first { it.id == "test_cbc" }
+        val cbc = repo.labGuide.first { it.id == "test_cbc" }
         assertEquals("Complete Blood Count (CBC)", cbc.testName)
         assertEquals(0, cbc.fastingHours)
-        assertTrue(cbc.priceEstimate.contains("₹"))
     }
 
     @Test

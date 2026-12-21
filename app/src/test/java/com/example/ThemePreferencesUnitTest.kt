@@ -22,7 +22,7 @@ class ThemePreferencesUnitTest {
 
         val themePrefs = ThemePreferences(context)
         assertEquals(MedZVisualTheme.MINIMAL_ORANGE, themePrefs.visualTheme.value)
-        assertEquals(listOf("Minimal Orange", "Pastel"), MedZVisualTheme.entries.map { it.label })
+        assertEquals(listOf("Minimal Orange", "Soft Pastel"), MedZVisualTheme.entries.map { it.label })
     }
 
     @Test

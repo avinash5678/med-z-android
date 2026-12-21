@@ -70,7 +70,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        Log.e(TAG, "Failed to initialize Firebase App Check")
     }
 }
 
@@ -87,7 +87,7 @@ fun getAppCheckDebugToken(context: Context): String? {
         )
         prefs.getString(DEBUG_SECRET_KEY, null)
     } catch (e: Exception) {
-        Log.e(TAG, "Unable to read App Check debug secret", e)
+        Log.e(TAG, "Unable to read App Check debug secret")
         null
     }
 }

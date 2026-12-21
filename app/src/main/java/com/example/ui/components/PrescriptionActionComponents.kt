@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,16 +25,13 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalPharmacy
 import androidx.compose.material.icons.outlined.Medication
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -92,18 +88,17 @@ fun PreferredPharmacySelector(
                 val selected = pharmacy == selectedPharmacy
                 Surface(
                     shape = RoundedCornerShape(MedZRadii.chip),
-                    color = if (selected) colors.tabActiveBg else colors.iconButtonBg,
+                    color = Color.Transparent,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .clickable { onSelectPharmacy(pharmacy) }
+                        .glassClick(if (selected) Glass.Thumb else Glass.Track) { onSelectPharmacy(pharmacy) }
                         .testTag("pharmacy_selector_${pharmacy.id}")
                 ) {
                     Text(
                         text = pharmacy.displayName,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) colors.tabActiveIcon else colors.inkSecondary,
+                        color = colors.inkPrimary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
@@ -195,18 +190,8 @@ fun MedicineBuyCard(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    GlassButton(
                         onClick = { onOpenPharmacy(preferredPharmacy, query) },
-                        shape = RoundedCornerShape(
-                            topStart = MedZRadii.chip,
-                            bottomStart = MedZRadii.chip,
-                            topEnd = 6.dp,
-                            bottomEnd = 6.dp
-                        ),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = Color.White
-                        ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -233,16 +218,7 @@ fun MedicineBuyCard(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
-                                .clip(
-                                    RoundedCornerShape(
-                                        topStart = 6.dp,
-                                        bottomStart = 6.dp,
-                                        topEnd = MedZRadii.chip,
-                                        bottomEnd = MedZRadii.chip
-                                    )
-                                )
-                                .background(colors.accent.copy(alpha = 0.88f))
-                                .clickable { showPlatformMenu = true }
+                                .glassClick(Glass.Primary) { showPlatformMenu = true }
                                 .padding(horizontal = 10.dp)
                                 .testTag("rx_buy_dropdown_$itemIndex"),
                             contentAlignment = Alignment.Center
@@ -250,7 +226,7 @@ fun MedicineBuyCard(
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "Compare other pharmacies for $query",
-                                tint = Color.White,
+                                tint = Glass.Primary.ink,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -269,7 +245,7 @@ fun MedicineBuyCard(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Icon(
-                                                imageVector = Icons.Outlined.OpenInNew,
+                                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp)
                                             )
@@ -387,9 +363,9 @@ fun RecommendedLabTestsCard(
                 }
 
                 if (labTests.size > 1) {
-                    OutlinedButton(
+                    GlassButton(
+                        variant = Glass.Clear,
                         onClick = { onBookAllTests(labTests.map { it.testName }) },
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -438,13 +414,8 @@ fun RecommendedLabTestsCard(
                         }
                     }
 
-                    Button(
+                    GlassButton(
                         onClick = { onBookTest(test.testName) },
-                        shape = RoundedCornerShape(MedZRadii.chip),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.tabActiveBg,
-                            contentColor = colors.tabActiveIcon
-                        ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(48.dp)

@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class MedZVisualTheme(val label: String) {
     MINIMAL_ORANGE("Minimal Orange"),
-    PASTEL("Pastel")
+    PASTEL("Soft Pastel")
 }
 
 object MedZSpacing {
@@ -30,9 +30,9 @@ object MedZSpacing {
 
 object MedZRadii {
     val chip = 999.dp
-    val tile = 24.dp
-    val card = 28.dp
-    val hero = 32.dp
+    val tile = 22.dp
+    val card = 26.dp
+    val hero = 28.dp
     val tabBar = 36.dp
 }
 
@@ -64,6 +64,7 @@ data class MedZPalette(
     val statusGood: Color,
     val statusCaution: Color
 ) {
+    val signal: Color get() = if (visualTheme == MedZVisualTheme.PASTEL) PastelAccent else OrangeAccent
     val backgroundBrush: Brush
         get() = Brush.verticalGradient(listOf(canvasTop, canvasBottom))
 }
@@ -79,15 +80,15 @@ private fun minimalOrangeLightPalette() = MedZPalette(
     bentoSky = IosCardSurface,
     bentoButter = OrangeSoftLight,
     bentoGray = IosCardSurface,
-    accent = OrangeAccent,
+    accent = OrangeInk,
     accentSoft = OrangeSoftLight,
     onAccent = Color.White,
     inkPrimary = InkBlack,
     inkSecondary = InkSecondaryLight,
     inkMuted = InkMutedLight,
-    iconButtonBg = IosPillSurface,
-    tabBarBg = IosTranslucentWhite,
-    tabActiveBg = OrangeAccent,
+    iconButtonBg = IosCardSurface,
+    tabBarBg = IosCardSurface,
+    tabActiveBg = InkBlack,
     tabActiveIcon = Color.White,
     tabInactiveIcon = InkSecondaryLight,
     divider = IosHairlineBorder,
@@ -98,15 +99,15 @@ private fun minimalOrangeLightPalette() = MedZPalette(
 
 private fun pastelLightPalette() = MedZPalette(
     visualTheme = MedZVisualTheme.PASTEL,
-    canvasTop = IosGroupedBg,
-    canvasBottom = IosGroupedBg,
-    cardSurface = IosCardSurface,
+    canvasTop = Color(0xFFF8F9FA),
+    canvasBottom = Color(0xFFF8F9FA),
+    cardSurface = IosPillSurface,
     cardGlass = IosTranslucentWhite,
-    cardNeutral = IosCardSurface,
+    cardNeutral = IosPillSurface,
     bentoMint = PastelMint,
     bentoSky = PastelSky,
     bentoButter = PastelButter,
-    bentoGray = IosCardSurface,
+    bentoGray = IosPillSurface,
     accent = PastelAccent,
     accentSoft = PastelSoftLight,
     onAccent = Color.White,
@@ -114,8 +115,8 @@ private fun pastelLightPalette() = MedZPalette(
     inkSecondary = InkSecondaryLight,
     inkMuted = InkMutedLight,
     iconButtonBg = IosPillSurface,
-    tabBarBg = IosTranslucentWhite,
-    tabActiveBg = PastelAccent,
+    tabBarBg = IosCardSurface,
+    tabActiveBg = InkBlack,
     tabActiveIcon = Color.White,
     tabInactiveIcon = InkSecondaryLight,
     divider = IosHairlineBorder,
@@ -140,7 +141,7 @@ class ThemePreferences(context: Context) {
     val visualTheme: StateFlow<MedZVisualTheme> = _visualTheme.asStateFlow()
 
     private fun migrateAndReadVisualTheme(): MedZVisualTheme {
-        val raw = prefs.getString("visual_theme", null)
+        val raw = runCatching { prefs.getString("visual_theme", null) }.getOrNull()
         val normalized = raw?.trim()?.lowercase()
         val resolved = when (normalized) {
             "pastel" -> MedZVisualTheme.PASTEL

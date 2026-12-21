@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import com.example.data.repository.aiErrorMessage
+
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -18,10 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 data class PrescriptionScanState(
     val isAnalyzing: Boolean = false,
@@ -83,10 +81,10 @@ class PrescriptionViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Image/PDF analysis error", e)
+                Log.e(TAG, "Image/PDF analysis error")
                 _scanState.value = PrescriptionScanState(
                     isAnalyzing = false,
-                    errorMessage = e.localizedMessage ?: "AI could not parse the prescription."
+                    errorMessage = e.aiErrorMessage("AI could not parse the prescription.")
                 )
             }
         }
@@ -109,10 +107,10 @@ class PrescriptionViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Text analysis error", e)
+                Log.e(TAG, "Text analysis error")
                 _scanState.value = PrescriptionScanState(
                     isAnalyzing = false,
-                    errorMessage = e.localizedMessage ?: "Failed to analyze prescription text."
+                    errorMessage = e.aiErrorMessage("Failed to analyze prescription text.")
                 )
             }
         }
@@ -134,10 +132,10 @@ class PrescriptionViewModel(
         viewModelScope.launch {
             _scanState.value = _scanState.value.copy(isAnalyzing = true, errorMessage = null)
 
-            val todayUtc = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date())
-
+            if (doctorName.isBlank() || date.isBlank()) {
+                _scanState.value = _scanState.value.copy(isAnalyzing = false, errorMessage = "Confirm the clinician and prescription date.")
+                return@launch
+            }
             val cleanMeds = medications.filter { it.name.isNotBlank() }
             val cleanLabs = recommendedLabTests.filter { it.testName.isNotBlank() }
             val summaryText = medicationsSummary.trim().ifBlank {
@@ -146,8 +144,8 @@ class PrescriptionViewModel(
 
             val prescription = Prescription(
                 userId = userId,
-                doctorName = doctorName.trim().ifBlank { "Clinician" },
-                date = date.trim().ifBlank { todayUtc },
+                doctorName = doctorName.trim(),
+                date = date.trim(),
                 diagnosis = diagnosis.trim().ifBlank { null },
                 notes = notes.trim().ifBlank { null },
                 medicationsSummary = summaryText.ifBlank { null },

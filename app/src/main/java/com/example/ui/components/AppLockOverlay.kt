@@ -15,8 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -144,7 +142,7 @@ fun AppLockOverlay(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                Button(
+                GlassButton(
                     onClick = {
                         if (pinInput.length == 4 && onVerifyPin(pinInput)) {
                             onUnlocked()
@@ -152,11 +150,6 @@ fun AppLockOverlay(
                             errorMsg = "Enter your 4-digit PIN."
                         }
                     },
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)

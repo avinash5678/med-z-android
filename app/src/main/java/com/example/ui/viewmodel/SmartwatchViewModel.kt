@@ -11,15 +11,13 @@ import com.example.wearables.BleUiState
 import com.example.wearables.HealthConnectManager
 import com.example.wearables.HealthConnectStatus
 import com.example.wearables.WatchSyncManager
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class SmartwatchUiState(
@@ -28,7 +26,6 @@ data class SmartwatchUiState(
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
-    val isDemoStreamEnabled: Boolean = false
 )
 
 class SmartwatchViewModel(
@@ -39,12 +36,13 @@ class SmartwatchViewModel(
 ) : ViewModel() {
 
     private val appContext = context.applicationContext
+    val canUseHealthConnect = firestoreRepository !is com.example.data.repository.LocalFamilyDataRepository
     val healthConnectManager = HealthConnectManager(appContext)
     val watchSyncManager = WatchSyncManager(appContext, userId, firestoreRepository, appPreferences, healthConnectManager)
 
-    val bleManager = BleHeartRateManager(appContext) { bpm, deviceName, tsMs ->
+    val bleManager = BleHeartRateManager(appContext) { bpm, deviceName, tsMs, intervals ->
         viewModelScope.launch {
-            watchSyncManager.persistBleHeartRateIfDue(bpm, deviceName, tsMs)
+            watchSyncManager.persistBleHeartRateIfDue(bpm, deviceName, tsMs, intervals)
         }
     }
 
@@ -53,28 +51,8 @@ class SmartwatchViewModel(
 
     val bleState: StateFlow<BleUiState> = bleManager.state
 
-    private val _liveDemoBpm = MutableStateFlow<Int?>(null)
-    val liveDemoBpm: StateFlow<Int?> = _liveDemoBpm.asStateFlow()
-
-    /**
-     * Isolated live heart-rate stream for leaf vitals text composables so 3s watch ticks
-     * never re-render the Home Dashboard or Health Tracker scroll containers.
-     */
-    val liveHeartRateStream: StateFlow<Int?> = combine(
-        bleManager.state,
-        _uiState,
-        _liveDemoBpm,
-        appPreferences.state
-    ) { ble, watch, demoBpm, prefs ->
-        when {
-            watch.isDemoStreamEnabled && prefs.watchSyncHeartRate && demoBpm != null -> demoBpm
-            ble.liveBpm != null -> ble.liveBpm
-            else -> null
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private var demoTickerJob: Job? = null
-    private val demoBpmCycle = listOf(72, 74, 71, 69, 73, 75, 70)
+    val liveHeartRateStream = bleState.map { it.liveBpm }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
     init {
         refreshAllStatus()
@@ -83,6 +61,7 @@ class SmartwatchViewModel(
 
     fun refreshAllStatus() {
         bleManager.refreshAvailability()
+        if (!canUseHealthConnect) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isCheckingHealthConnect = true)
             val status = healthConnectManager.getStatus()
@@ -95,6 +74,7 @@ class SmartwatchViewModel(
     }
 
     fun onHealthConnectPermissionsResult() {
+        if (!canUseHealthConnect) return
         viewModelScope.launch {
             val status = healthConnectManager.getStatus()
             _uiState.value = _uiState.value.copy(
@@ -109,6 +89,7 @@ class SmartwatchViewModel(
     }
 
     fun syncNow() {
+        if (!canUseHealthConnect) return
         if (_uiState.value.isSyncing) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, statusMessage = null, errorMessage = null)
@@ -124,6 +105,7 @@ class SmartwatchViewModel(
     }
 
     fun syncOnOpenIfEnabled() {
+        if (!canUseHealthConnect) return
         val prefs = appPreferences.state.value
         if (!prefs.watchSyncOnOpenEnabled) return
         val elapsed = System.currentTimeMillis() - prefs.watchLastSyncMs
@@ -171,26 +153,6 @@ class SmartwatchViewModel(
         appPreferences.setWatchSyncSpO2Ecg(enabled)
     }
 
-    fun setDemoStreamEnabled(enabled: Boolean) {
-        demoTickerJob?.cancel()
-        demoTickerJob = null
-        if (!enabled) {
-            _liveDemoBpm.value = null
-            _uiState.value = _uiState.value.copy(isDemoStreamEnabled = false)
-            return
-        }
-        _liveDemoBpm.value = demoBpmCycle.first()
-        _uiState.value = _uiState.value.copy(isDemoStreamEnabled = true)
-        demoTickerJob = viewModelScope.launch {
-            var idx = 0
-            while (isActive) {
-                delay(3_000L)
-                idx = (idx + 1) % demoBpmCycle.size
-                _liveDemoBpm.value = demoBpmCycle[idx]
-            }
-        }
-    }
-
     fun startBleScan() {
         bleManager.startScan()
     }
@@ -235,6 +197,7 @@ class SmartwatchViewModel(
     }
 
     private fun syncScheduleWithPreferences() {
+        if (!canUseHealthConnect) return
         val prefs = appPreferences.state.value
         val shouldSchedule = prefs.watchAutoSyncEnabled && _uiState.value.healthConnectStatus.canSyncInBackground
         watchSyncManager.updatePeriodicSchedule(
@@ -249,12 +212,11 @@ class SmartwatchViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        demoTickerJob?.cancel()
         bleManager.dispose()
     }
 
     fun close() {
-        demoTickerJob?.cancel()
+        viewModelScope.cancel()
         bleManager.dispose()
     }
 }

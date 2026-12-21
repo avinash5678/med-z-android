@@ -4,6 +4,11 @@ import com.example.data.model.HealthMetric
 import com.example.data.model.MetricSource
 import com.example.data.repository.SharedHealthState
 import com.example.util.ClinicalEvaluator
+import com.example.ui.screens.home.heartScale
+import com.example.ui.screens.smartwatch.watchBpm
+import com.example.ui.screens.smartwatch.watchSteps
+import com.example.wearables.BleConnectionStatus
+import com.example.wearables.BleUiState
 import com.example.wearables.BleHeartRateParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +18,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartwatchUnitTest {
+    @Test
+    fun measuredIntervalsAndBatteryRequireCompletePackets() {
+        val parser = BleHeartRateParser
+        assertEquals(listOf(1000, 750), parser.parsePacket(byteArrayOf(25, 70, 0, 12, 0, 0, 4, 0, 3))?.intervalsMs)
+        assertEquals(listOf(500), parser.parsePacket(byteArrayOf(16, 120, 0, 2))?.intervalsMs)
+        assertNull(parser.parsePacket(byteArrayOf(16, 70, 1)))
+        assertNull(parser.parsePacket(byteArrayOf(16, 70, 0, 0)))
+        assertNull(parser.parsePacket(byteArrayOf(8, 70, 0)))
+        assertNull(parser.parsePacket(byteArrayOf(4, 70)))
+        assertEquals(0, parser.parseBattery(byteArrayOf(0)))
+        assertEquals(100, parser.parseBattery(byteArrayOf(100)))
+        assertNull(parser.parseBattery(byteArrayOf(101)))
+        assertNull(parser.parseBattery(byteArrayOf(-1)))
+        assertNull(parser.parseBattery(null))
+    }
+
+    @Test
+    fun watchFace_usesStreamingBpmAndLatestLocalDayHealthConnectStepsOnly() {
+        val disconnected = BleUiState(liveBpm = 78)
+        assertNull(disconnected.watchBpm)
+        assertEquals(78, disconnected.copy(connectionStatus = BleConnectionStatus.STREAMING).watchBpm)
+        val today = HealthMetric(source = MetricSource.HEALTH_CONNECT, date = "2026-12-21", steps = 240, recordedAtMs = 2)
+        val ignored = listOf(today.copy(source = MetricSource.PULSE_TIMER),
+            today.copy(date = "2026-12-20"), today.copy(source = MetricSource.MANUAL))
+        assertNull(ignored.watchSteps(today.date))
+        assertEquals(240, (ignored + today + today.copy(steps = 110, recordedAtMs = 1)).watchSteps(today.date))
+    }
+
+    @Test
+    fun heart_lubDubAndRestingBreathReturnToBaseline() {
+        assertTrue(heartScale(.12, true) > heartScale(.365, true))
+        assertTrue(heartScale(.365, true) > 1f)
+        assertEquals(1f, heartScale(.25, true))
+        assertTrue(heartScale(.5, false) > 1f)
+        assertEquals(1f, heartScale(1.0, false))
+    }
+
 
     @Test
     fun bleParser_parsesUint8AndUint16HeartRatePackets() {

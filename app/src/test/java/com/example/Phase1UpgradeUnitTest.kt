@@ -1,14 +1,9 @@
 package com.example
 
-import com.example.data.model.HealthMetric
-import com.example.data.model.MetricSource
-import com.example.data.repository.SharedHealthState
 import com.example.util.AllergyConflictChecker
-import com.example.util.AppSettingsState
 import com.example.util.DoseSlot
 import com.example.util.MedicationScheduleParser
 import com.example.util.ScheduledMedication
-import com.example.wearables.DemoWatchStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,10 +29,8 @@ class Phase1UpgradeUnitTest {
             listOf(DoseSlot.MORNING, DoseSlot.AFTERNOON, DoseSlot.NIGHT),
             MedicationScheduleParser.parseSlots("three times daily")
         )
-        assertEquals(
-            listOf(DoseSlot.MORNING, DoseSlot.AFTERNOON, DoseSlot.NIGHT),
-            MedicationScheduleParser.parseSlots("QID")
-        )
+        assertTrue(MedicationScheduleParser.parseSlots("QID").isEmpty())
+        assertTrue(MedicationScheduleParser.parseSlots("").isEmpty())
         assertEquals(listOf(DoseSlot.NIGHT), MedicationScheduleParser.parseSlots("HS", "at bedtime"))
         assertEquals(listOf(DoseSlot.MORNING, DoseSlot.NIGHT), MedicationScheduleParser.parseSlots("1-0-1"))
         assertEquals(listOf(DoseSlot.AFTERNOON), MedicationScheduleParser.parseSlots("lunch time"))
@@ -84,37 +77,5 @@ class Phase1UpgradeUnitTest {
 
         val none = AllergyConflictChecker.findDetailedConflicts("Vitamin D3 1000 IU", "Penicillin")
         assertTrue(none.isEmpty())
-    }
-
-    @Test
-    fun demoWatchStream_disabledLeavesStateUntouched_enabledTagsReadingsAndRespectsToggles() {
-        val realMetric = HealthMetric(
-            id = "real-1",
-            userId = "u1",
-            date = "2026-12-19",
-            heartRate = 66,
-            source = MetricSource.MANUAL,
-            recordedAtMs = 1_700_000_000_000L
-        )
-        val realState = SharedHealthState(metrics = listOf(realMetric), isLoading = false)
-        val defaultSettings = AppSettingsState()
-
-        val untouched = DemoWatchStream.applyOverlay(realState, enabled = false, settings = defaultSettings)
-        assertEquals(listOf(realMetric), untouched.metrics)
-
-        val withDemo = DemoWatchStream.applyOverlay(
-            realState,
-            enabled = true,
-            settings = defaultSettings,
-            liveDemoBpm = 73,
-            nowMs = 1_700_000_500_000L
-        )
-        assertTrue(withDemo.metrics.size > 1)
-        assertTrue(withDemo.metrics.any { it.source == MetricSource.DEMO_STREAM && it.heartRate == 73 })
-        assertTrue(withDemo.metrics.any { it.id == "real-1" && it.source == MetricSource.MANUAL })
-
-        val hrDisabledSettings = defaultSettings.copy(watchSyncHeartRate = false, watchSyncSteps = false, watchSyncSleep = true)
-        val onlySleepDemo = DemoWatchStream.generateMetrics(hrDisabledSettings, nowMs = 1_700_000_500_000L)
-        assertTrue(onlySleepDemo.all { it.heartRate == null && it.steps == null && it.sleepHours != null })
     }
 }

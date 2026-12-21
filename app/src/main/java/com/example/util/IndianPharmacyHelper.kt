@@ -55,7 +55,7 @@ object IndianPharmacyHelper {
     fun buildMedicineQuery(name: String, strength: String = ""): String {
         val cleanName = name.trim()
         val cleanStrength = strength.trim()
-        if (cleanName.isBlank()) return cleanStrength.replace(Regex("\\s+"), " ").trim()
+        if (cleanName.isBlank()) return ""
         val combined = if (cleanStrength.isNotBlank() && !cleanName.contains(cleanStrength, ignoreCase = true)) {
             "$cleanName $cleanStrength"
         } else {

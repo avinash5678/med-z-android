@@ -27,6 +27,7 @@ import kotlinx.coroutines.tasks.await
 
 class FirestoreRepository(
     context: Context,
+    private val accountId: String,
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
         context.applicationContext.getString(R.string.firestore_database_id)
     )
@@ -34,7 +35,7 @@ class FirestoreRepository(
     private val auth = Firebase.auth
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth.currentUser?.uid?.takeIf { it == accountId }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
@@ -42,7 +43,6 @@ class FirestoreRepository(
     // User Profile
     // -------------------------------------------------------------
     override fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
-        val path = "users/$userId"
         emitAll(
             db.collection("users").document(userId)
                 .snapshots()
@@ -56,7 +56,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                        handleFirestoreError(exceptionToLog, OperationType.GET)
                     }
                     throw error
                 }
@@ -68,7 +68,7 @@ class FirestoreRepository(
         val docRef = db.collection("users").document(uid)
         val payload = mapOf(
             "userId" to uid,
-            "fullName" to profile.fullName.ifBlank { "User" },
+            "fullName" to profile.fullName,
             "email" to (profile.email ?: auth.currentUser?.email),
             "phoneNumber" to profile.phoneNumber,
             "age" to profile.age,
@@ -85,7 +85,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            handleFirestoreError(e, OperationType.WRITE)
             throw e
         }
     }
@@ -94,7 +94,6 @@ class FirestoreRepository(
     // Health Metrics
     // -------------------------------------------------------------
     override fun observeMetrics(userId: String): Flow<List<HealthMetric>> = flow {
-        val path = "users/$userId/healthMetrics"
         emitAll(
             db.collection("users").document(userId).collection("healthMetrics")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -110,7 +109,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST)
                     }
                     throw error
                 }
@@ -124,6 +123,7 @@ class FirestoreRepository(
             "userId" to uid,
             "date" to metric.date,
             "heartRate" to metric.heartRate,
+            "rrIntervalsMs" to metric.measuredIntervals,
             "bloodPressureSys" to metric.bloodPressureSys,
             "bloodPressureDia" to metric.bloodPressureDia,
             "bloodSugar" to metric.bloodSugar,
@@ -144,7 +144,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            handleFirestoreError(e, OperationType.CREATE)
             throw e
         }
     }
@@ -169,6 +169,7 @@ class FirestoreRepository(
                 "userId" to uid,
                 "date" to metric.date,
                 "heartRate" to metric.heartRate,
+                "rrIntervalsMs" to metric.measuredIntervals,
                 "bloodPressureSys" to metric.bloodPressureSys,
                 "bloodPressureDia" to metric.bloodPressureDia,
                 "bloodSugar" to metric.bloodSugar,
@@ -189,7 +190,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            handleFirestoreError(e, OperationType.WRITE)
             throw e
         }
     }
@@ -207,7 +208,6 @@ class FirestoreRepository(
     // Prescriptions
     // -------------------------------------------------------------
     override fun observePrescriptions(userId: String): Flow<List<Prescription>> = flow {
-        val path = "users/$userId/prescriptions"
         emitAll(
             db.collection("users").document(userId).collection("prescriptions")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -220,7 +220,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST)
                     }
                     throw error
                 }
@@ -265,7 +265,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            handleFirestoreError(e, OperationType.CREATE)
             throw e
         }
     }
@@ -283,7 +283,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            handleFirestoreError(e, OperationType.UPDATE)
             throw e
         }
     }
@@ -292,7 +292,6 @@ class FirestoreRepository(
     // Appointments
     // -------------------------------------------------------------
     override fun observeAppointments(userId: String): Flow<List<Appointment>> = flow {
-        val path = "users/$userId/appointments"
         emitAll(
             db.collection("users").document(userId).collection("appointments")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -305,7 +304,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST)
                     }
                     throw error
                 }
@@ -334,7 +333,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            handleFirestoreError(e, OperationType.CREATE)
             throw e
         }
     }
@@ -352,7 +351,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            handleFirestoreError(e, OperationType.UPDATE)
             throw e
         }
     }
@@ -361,7 +360,6 @@ class FirestoreRepository(
     // Health Records
     // -------------------------------------------------------------
     override fun observeRecords(userId: String): Flow<List<HealthRecord>> = flow {
-        val path = "users/$userId/records"
         emitAll(
             db.collection("users").document(userId).collection("records")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -374,7 +372,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST)
                     }
                     throw error
                 }
@@ -402,7 +400,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            handleFirestoreError(e, OperationType.CREATE)
             throw e
         }
     }
@@ -411,7 +409,6 @@ class FirestoreRepository(
     // AI Chat Messages
     // -------------------------------------------------------------
     override fun observeChatMessages(userId: String): Flow<List<ChatMessage>> = flow {
-        val path = "users/$userId/chatMessages"
         emitAll(
             db.collection("users").document(userId).collection("chatMessages")
                 .orderBy("createdAt", Query.Direction.ASCENDING)
@@ -424,7 +421,7 @@ class FirestoreRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == userId) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST)
                     }
                     throw error
                 }
@@ -448,7 +445,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            handleFirestoreError(e, OperationType.CREATE)
             throw e
         }
     }
@@ -461,7 +458,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            handleFirestoreError(e, OperationType.DELETE)
             throw e
         }
     }
@@ -474,7 +471,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            handleFirestoreError(e, OperationType.DELETE)
             throw e
         }
     }
@@ -487,7 +484,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            handleFirestoreError(e, OperationType.DELETE)
             throw e
         }
     }
@@ -513,7 +510,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            handleFirestoreError(e, OperationType.UPDATE)
             throw e
         }
     }
@@ -528,7 +525,7 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, "users/$uid/chatMessages")
+            handleFirestoreError(e, OperationType.DELETE)
             throw e
         }
     }
@@ -548,12 +545,9 @@ class FirestoreRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, userDoc.path)
+            handleFirestoreError(e, OperationType.DELETE)
             throw e
         }
     }
 
-    override suspend fun purgeLegacySampleDataOnce(context: Context, userId: String) {
-        SampleDataMigration.purgeLegacySampleDataOnce(context, userId, db)
-    }
 }

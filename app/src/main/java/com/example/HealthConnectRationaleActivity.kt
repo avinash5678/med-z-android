@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.GlassButton
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,10 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,13 +111,8 @@ private fun HealthConnectRationaleContent(onClose: () -> Unit) {
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Button(
+        GlassButton(
             onClick = onClose,
-            shape = RoundedCornerShape(MedZRadii.chip),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.tabActiveBg,
-                contentColor = colors.tabActiveIcon
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)

@@ -70,32 +70,13 @@ object ClinicalEvaluator {
         }
     }
 
-    fun computeRrIntervalMs(bpm: Int?): Int? {
-        if (bpm == null || bpm <= 0) return null
-        return (60_000.0 / bpm).roundToInt()
-    }
-
-    /**
-     * Computes real R-R interval variability (SDNN in ms) strictly when at least
-     * ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS (3) real HR readings exist.
-     * Never fabricates or extrapolates HRV from fewer than 3 readings.
-     */
     fun computeHrvSdnnMs(metrics: List<HealthMetric>): Int? {
-        val rrValues = metrics.mapNotNull { computeRrIntervalMs(it.heartRate)?.toDouble() }
-        if (rrValues.size < ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS) return null
-        val mean = rrValues.average()
-        val variance = rrValues.sumOf { (it - mean) * (it - mean) } / rrValues.size
-        return sqrt(variance).roundToInt().coerceAtLeast(1)
-    }
-
-    fun evaluateStress(latestHr: Int?, hrvMs: Int?): VitalAssessment {
-        if (latestHr == null) return VitalAssessment("No data", ClinicalSeverity.NEUTRAL)
-        return when {
-            hrvMs != null && hrvMs >= 50 && latestHr <= 85 -> VitalAssessment("Low", ClinicalSeverity.GOOD)
-            latestHr <= 78 -> VitalAssessment("Low", ClinicalSeverity.GOOD)
-            latestHr <= 95 -> VitalAssessment("Moderate", ClinicalSeverity.CAUTION)
-            else -> VitalAssessment("Elevated", ClinicalSeverity.ALERT)
-        }
+        val logs = metrics.map { it.measuredIntervals }.filter { it.isNotEmpty() }
+        if (logs.size < ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS) return null
+        val intervals = logs.flatten()
+        val mean = intervals.average()
+        val variance = intervals.sumOf { (it - mean) * (it - mean) } / (intervals.size - 1)
+        return sqrt(variance).roundToInt()
     }
 
     fun overallVitalsStatus(
@@ -136,69 +117,22 @@ object ClinicalEvaluator {
         return null
     }
 
-    private fun referenceHrvForAge(age: Int?): Double {
-        return when {
-            age == null -> 55.0
-            age < 30 -> 65.0
-            age < 40 -> 58.0
-            age < 50 -> 50.0
-            age < 60 -> 44.0
-            else -> 38.0
-        }
+    fun computeInsightMessage(metrics: List<HealthMetric>): String? {
+        if (metrics.none { it.heartRate != null }) return null
+        val sdnn = computeHrvSdnnMs(metrics) ?: return "Need 3+ real logs with BLE R-R intervals."
+        return "HRV (SDNN) across saved R-R intervals · $sdnn ms"
     }
 
-    /**
-     * Computes a plain-language insight strictly from real readings in the selected range.
-     * Enforces minimum reading threshold (3 HR readings) before displaying comparative HRV stats.
-     */
-    fun computeInsightMessage(metrics: List<HealthMetric>, age: Int?): String? {
-        val hrs = metrics.mapNotNull { it.heartRate }
-        val minRequired = ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS
-
-        if (hrs.isEmpty()) return null
-        if (hrs.size < minRequired) {
-            val remaining = minRequired - hrs.size
-            return "Log $remaining more heart-rate reading${if (remaining == 1) "" else "s"} in this range to unlock HRV trend insights."
-        }
-
-        val hrv = computeHrvSdnnMs(metrics) ?: return null
-        val norm = referenceHrvForAge(age)
-        val pctDiff = (((hrv - norm) / norm) * 100.0).roundToInt()
-        val agePhrase = if (age != null) "for your age group" else "for adult resting norms"
-        return when {
-            pctDiff >= 3 -> "Your HRV ($hrv ms) across ${hrs.size} readings is ${pctDiff}% higher than average $agePhrase."
-            pctDiff <= -3 -> "Your HRV ($hrv ms) across ${hrs.size} readings is ${abs(pctDiff)}% below average $agePhrase — prioritize rest and hydration."
-            else -> "Your HRV ($hrv ms) across ${hrs.size} readings is right on average $agePhrase."
-        }
-    }
-
-    fun buildTimeOfDayBuckets(metrics: List<HealthMetric>, bucketCount: Int = 18): List<Float> {
-        val hrs = metrics.mapNotNull { m ->
-            val hr = m.heartRate ?: return@mapNotNull null
-            val tsMs = m.effectiveRecordedAtMs.takeIf { it > 0L } ?: return@mapNotNull null
-            val cal = Calendar.getInstance().apply { timeInMillis = tsMs }
-            val hour = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f
-            hour to hr
-        }
-        if (hrs.isEmpty()) return List(bucketCount) { 0f }
-
-        val minHr = (hrs.minOf { it.second } - 10).coerceAtLeast(40)
-        val maxHr = (hrs.maxOf { it.second } + 10).coerceAtLeast(minHr + 20)
-        val buckets = MutableList(bucketCount) { mutableListOf<Int>() }
-
-        hrs.forEach { (hour, hr) ->
-            val idx = ((hour / 24f) * bucketCount).toInt().coerceIn(0, bucketCount - 1)
-            buckets[idx].add(hr)
-        }
-
-        return buckets.map { list ->
-            if (list.isEmpty()) {
-                0f
-            } else {
-                val avg = list.average().toFloat()
-                ((avg - minHr) / (maxHr - minHr)).coerceIn(0.25f, 1f)
+    // Compare the same local hour across days, keeping the existing minimum sample count per estimate.
+    fun hourlyHrvRanges(metrics: List<HealthMetric>): Map<Int, IntRange> {
+        val hour = SimpleDateFormat("yyyyMMddHH", Locale.US)
+        return metrics.filter { it.heartRate != null && it.effectiveRecordedAtMs > 0 }
+            .groupBy { hour.format(Date(it.effectiveRecordedAtMs)) }
+            .mapNotNull { (key, readings) ->
+                computeHrvSdnnMs(readings)?.let { key.takeLast(2).toInt() to it }
             }
-        }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, values) -> values.min()..values.max() }
     }
 
     fun filterMetricsByDays(metrics: List<HealthMetric>, days: Int, nowMillis: Long = System.currentTimeMillis()): List<HealthMetric> {
@@ -244,7 +178,7 @@ object ClinicalEvaluator {
      * Counts consecutive calendar days with at least one real vital logged (ending today or yesterday).
      */
     fun computeLoggingStreakDays(metrics: List<HealthMetric>): Int {
-        if (metrics.isEmpty()) return 0
+        if (metrics.size < 3) return 0
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val loggedDates = metrics.mapNotNull { m ->
             val tsMs = m.effectiveRecordedAtMs.takeIf { it > 0L }

@@ -55,7 +55,7 @@ class AuthRepository(private val context: Context) {
         val clientId = try {
             context.getString(R.string.default_web_client_id)
         } catch (e: Exception) {
-            Log.w(TAG, "default_web_client_id not available", e)
+            Log.w(TAG, "default_web_client_id not available")
             return@withContext false
         }
 
@@ -81,7 +81,7 @@ class AuthRepository(private val context: Context) {
                 false
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Auto sign-in silent check: ${e.message}")
+            Log.d(TAG, "Auto sign-in silent check")
             false
         }
     }
@@ -118,10 +118,10 @@ class AuthRepository(private val context: Context) {
                     onError("Unexpected credential format received.")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In was cancelled or dismissed: ${e.message}")
+                Log.w(TAG, "Google Sign-In was cancelled or dismissed")
                 onCancelled()
             } catch (e: Exception) {
-                Log.e(TAG, "Google Sign-In failed", e)
+                Log.e(TAG, "Google Sign-In failed")
                 onError(e.localizedMessage ?: "Google sign-in failed. Please try again.")
             }
         }
@@ -133,7 +133,7 @@ class AuthRepository(private val context: Context) {
                 try {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
-                    Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                    Log.w(TAG, "Failed to clear credential state")
                 } finally {
                     auth.signOut()
                     onComplete()

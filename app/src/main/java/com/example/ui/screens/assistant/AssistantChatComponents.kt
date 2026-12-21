@@ -1,5 +1,11 @@
 package com.example.ui.screens.assistant
 
+import com.example.ui.components.ink
+import com.example.ui.components.glassClick
+import com.example.ui.components.glass
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassIconButton
+import com.example.ui.components.Glass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -7,8 +13,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,29 +48,24 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,23 +113,23 @@ import com.example.util.AttachableContextItem
 import com.example.util.ChatMarkdownBlock
 import com.example.util.MarkdownChatFormatter
 import com.example.util.MarkdownSpan
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 private val UserBubbleShape = RoundedCornerShape(
-    topStart = 20.dp,
-    topEnd = 20.dp,
-    bottomStart = 20.dp,
+    topStart = 22.dp,
+    topEnd = 22.dp,
+    bottomStart = 22.dp,
     bottomEnd = 6.dp
 )
 
 private val AiBubbleShape = RoundedCornerShape(
-    topStart = 20.dp,
-    topEnd = 20.dp,
+    topStart = 22.dp,
+    topEnd = 22.dp,
     bottomStart = 6.dp,
-    bottomEnd = 20.dp
+    bottomEnd = 22.dp
 )
 
 @Composable
@@ -144,7 +143,7 @@ internal fun AssistantIosHeader(
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
-    val headerBg = colors.tabBarBg
+    val headerBg = colors.canvasTop.copy(alpha = 0.96f)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -184,9 +183,9 @@ internal fun AssistantIosHeader(
                         )
                         Text(
                             text = when {
-                                isStreaming -> "AI Health Companion • Replying…"
-                                attachedCount > 0 -> "AI Health Companion • $attachedCount record${if (attachedCount > 1) "s" else ""} attached"
-                                else -> "AI Health Companion • Informational Only"
+                                isStreaming -> "Replying…"
+                                attachedCount > 0 -> "$attachedCount record${if (attachedCount > 1) "s" else ""} attached"
+                                else -> "AI companion"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isStreaming) colors.accent else colors.inkSecondary,
@@ -200,7 +199,7 @@ internal fun AssistantIosHeader(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    GlassIconButton(
                         onClick = onOpenContextPicker,
                         modifier = Modifier.testTag("assistant_context_privacy_row")
                     ) {
@@ -213,7 +212,7 @@ internal fun AssistantIosHeader(
                     }
 
                     if (hasMessages) {
-                        IconButton(
+                        GlassIconButton(
                             onClick = onClearChat,
                             modifier = Modifier.testTag("assistant_clear_history_button")
                         ) {
@@ -246,7 +245,7 @@ internal fun AssistantEmergencyCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("assistant_emergency_banner"),
-        containerColor = colors.danger.copy(alpha = 0.13f),
+        glassVariant = Glass.Alert,
         cornerRadius = 20.dp
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -254,7 +253,7 @@ internal fun AssistantEmergencyCard(
                 Icon(
                     imageVector = Icons.Outlined.WarningAmber,
                     contentDescription = "Emergency alert",
-                    tint = colors.danger,
+                    tint = Glass.Alert.ink,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -262,7 +261,7 @@ internal fun AssistantEmergencyCard(
                     text = "Possible Emergency Detected",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = colors.danger
+                    color = Glass.Alert.ink
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -273,13 +272,9 @@ internal fun AssistantEmergencyCard(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                GlassButton(
+                    variant = Glass.Alert,
                     onClick = onCallEmergency,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.danger,
-                        contentColor = Color.White
-                    ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier.height(48.dp)
                 ) {
@@ -287,11 +282,12 @@ internal fun AssistantEmergencyCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Call 112 / Emergency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = onDismiss,
                     modifier = Modifier.height(48.dp)
                 ) {
-                    Text("Dismiss", color = colors.inkSecondary)
+                    Text("Dismiss", color = colors.inkPrimary)
                 }
             }
         }
@@ -353,12 +349,10 @@ internal fun AssistantEmptyState(
             suggestions.take(4).forEachIndexed { idx, prompt ->
                 Surface(
                     shape = RoundedCornerShape(MedZRadii.chip),
-                    color = colors.cardSurface,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    color = Color.Transparent,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .clickable { onSelectPrompt(prompt) }
+                        .glassClick(Glass.Clear) { onSelectPrompt(prompt) }
                         .testTag("assistant_empty_suggestion_$idx")
                 ) {
                     Text(
@@ -394,8 +388,8 @@ internal fun ImmutableMessageBubble(
         }
     }
 
-    val aiSurfaceColor = Color(0xFFFFFFFF)
-    val userBubbleColor = colors.accent
+    val aiSurfaceColor = colors.cardSurface
+    val userBubbleColor = colors.tabActiveBg
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val bubbleMaxWidth = (maxWidth * 0.78f).coerceAtLeast(240.dp)
@@ -495,7 +489,7 @@ internal fun ImmutableMessageBubble(
                     Surface(
                         shape = AiBubbleShape,
                         color = aiSurfaceColor,
-                        border = BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.7f)),
+                        border = BorderStroke(0.75.dp, colors.divider),
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp
                     ) {
@@ -509,8 +503,7 @@ internal fun ImmutableMessageBubble(
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(MedZRadii.chip))
-                            .clickable {
+                            .glassClick(Glass.Clear) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 clipboard.setText(AnnotatedString(message.content))
                                 copiedJustNow = true
@@ -529,7 +522,7 @@ internal fun ImmutableMessageBubble(
                         Text(
                             text = if (copiedJustNow) "Copied" else "Copy",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (copiedJustNow) colors.statusGood else colors.inkMuted
+                            color = colors.inkPrimary
                         )
                     }
                 }
@@ -548,7 +541,7 @@ internal fun StreamingAssistantRow(
 ) {
     val partialText by streamingTextFlow.collectAsState()
     val colors = MedZTheme.colors
-    val aiSurfaceColor = Color(0xFFFFFFFF)
+    val aiSurfaceColor = colors.cardSurface
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val bubbleMaxWidth = (maxWidth * 0.78f).coerceAtLeast(240.dp)
@@ -560,7 +553,7 @@ internal fun StreamingAssistantRow(
                 modifier = Modifier.widthIn(max = bubbleMaxWidth),
                 shape = AiBubbleShape,
                 color = aiSurfaceColor,
-                border = BorderStroke(0.75.dp, colors.divider.copy(alpha = 0.7f)),
+                border = BorderStroke(0.75.dp, colors.divider),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
@@ -792,6 +785,7 @@ internal fun AssistantFloatingComposer(
     selectedContextItems: List<AttachableContextItem>,
     suggestedPrompts: List<String>,
     showSuggestionsRow: Boolean,
+    showBottomDock: Boolean,
     dictatedTextSignal: Pair<Int, String>?,
     onOpenContextPicker: () -> Unit,
     onRemoveContextItem: (String) -> Unit,
@@ -812,8 +806,8 @@ internal fun AssistantFloatingComposer(
         }
     }
 
-    val isImeVisible = WindowInsets.isImeVisible
-    val frostedBg = colors.tabBarBg
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val frostedBg = colors.canvasTop
     val pillSurface = Color(0xFFFFFFFF)
 
     fun submitCurrent() {
@@ -836,12 +830,12 @@ internal fun AssistantFloatingComposer(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(bottom = if (isImeVisible) 4.dp else 82.dp)
+                .padding(bottom = if (isImeVisible || !showBottomDock) 4.dp else 88.dp)
         ) {
             HorizontalDivider(thickness = 0.75.dp, color = colors.divider)
 
             // Context-aware suggestion chips when user attached records or chat has history
-            if (showSuggestionsRow && suggestedPrompts.isNotEmpty()) {
+            if (!isImeVisible && showSuggestionsRow && suggestedPrompts.isNotEmpty()) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -850,12 +844,10 @@ internal fun AssistantFloatingComposer(
                     items(suggestedPrompts, key = { it }) { prompt ->
                         Surface(
                             shape = RoundedCornerShape(MedZRadii.chip),
-                            color = colors.cardSurface,
-                            border = BorderStroke(0.75.dp, colors.divider),
+                            color = Color.Transparent,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(MedZRadii.chip))
-                                .clickable {
+                                .glassClick(Glass.Clear, enabled = !isStreaming) {
                                     if (!isStreaming) onSendMessage(prompt)
                                 }
                         ) {
@@ -928,17 +920,7 @@ internal fun AssistantFloatingComposer(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selectedContextItems.isNotEmpty()) colors.accent.copy(alpha = 0.16f)
-                            else pillSurface
-                        )
-                        .border(
-                            0.75.dp,
-                            if (selectedContextItems.isNotEmpty()) colors.accent else colors.divider,
-                            CircleShape
-                        )
-                        .clickable(onClick = onOpenContextPicker)
+                        .glassClick(Glass.Clear, onClick = onOpenContextPicker)
                         .testTag("assistant_attach_context_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1013,7 +995,7 @@ internal fun AssistantFloatingComposer(
                             )
                         }
 
-                        IconButton(
+                        GlassIconButton(
                             onClick = onAttachPrescription,
                             modifier = Modifier.testTag("assistant_attach_button")
                         ) {
@@ -1034,16 +1016,14 @@ internal fun AssistantFloatingComposer(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(colors.inkPrimary)
-                                .clickable(onClick = onStopGeneration)
+                                .glassClick(Glass.Primary, onClick = onStopGeneration)
                                 .testTag("assistant_stop_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Stop,
                                 contentDescription = "Stop generating",
-                                tint = colors.canvasTop,
+                                tint = Glass.Primary.ink,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1054,16 +1034,14 @@ internal fun AssistantFloatingComposer(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent)
-                                .clickable { submitCurrent() }
+                                .glassClick(Glass.Primary) { submitCurrent() }
                                 .testTag("assistant_send_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ArrowUpward,
                                 contentDescription = "Send message",
-                                tint = Color.White,
+                                tint = Glass.Primary.ink,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -1074,10 +1052,7 @@ internal fun AssistantFloatingComposer(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(pillSurface)
-                                .border(0.75.dp, colors.divider, CircleShape)
-                                .clickable(onClick = onLaunchVoiceDictation)
+                                .glassClick(Glass.Clear, onClick = onLaunchVoiceDictation)
                                 .testTag("assistant_mic_button"),
                             contentAlignment = Alignment.Center
                         ) {

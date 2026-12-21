@@ -23,6 +23,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ScanRxPharmacyLabTestsUnitTest {
+    @Test
+    fun missingPrescriptionFieldsNeverCreateADailyDose() {
+        val parsed = PrescriptionJsonParser.parse("""{"medicines":[{"name":"Test"}]}""")
+        assertTrue(parsed.doctorName.isBlank())
+        assertTrue(parsed.diagnosis.isBlank())
+        assertTrue(parsed.medications.single().frequency.isBlank())
+        assertTrue(parsed.medications.single().dosage.isBlank())
+        assertTrue(IndianPharmacyHelper.buildMedicineQuery(" ", "500 mg").isEmpty())
+    }
+
 
     @Test
     fun indianPharmacyHelper_buildsCleanQueryAndAll5VerifiedUrls() {

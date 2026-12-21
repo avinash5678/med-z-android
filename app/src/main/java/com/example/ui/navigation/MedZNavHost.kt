@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,12 +16,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +51,8 @@ import com.example.ui.components.AccountFamilyMenuSheet
 import com.example.ui.components.AppLockOverlay
 import com.example.ui.components.DependentViewingBanner
 import com.example.ui.components.FloatingPillTabBar
+import com.example.ui.components.recordBackdrop
+import com.example.ui.components.rememberGlassBackdrop
 import com.example.ui.components.MedZNavigationRail
 import com.example.ui.components.ProfileSwitcherChip
 import com.example.ui.components.QuickActionBottomSheet
@@ -77,7 +85,6 @@ import com.example.util.ExternalUrlHelper
 import com.example.util.FamilyProfile
 import com.example.util.FamilyProfileManager
 import com.example.wearables.BleConnectionStatus
-import com.example.wearables.DemoWatchStream
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,14 +97,34 @@ fun MedZNavHost(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val navController = rememberNavController()
     val context = LocalContext.current
 
     // Family profile registry (safely migrates existing data into default "Self" profile)
     val familyProfileManager = remember(currentUserId) { FamilyProfileManager(context, currentUserId) }
     val familyState by familyProfileManager.state.collectAsState()
+    androidx.compose.runtime.key(currentUserId, familyState.activeProfile.id) {
+        ProfileNavHost(familyProfileManager, familyState, currentUserId, visualTheme,
+            onSelectVisualTheme, onToggleVisualTheme, onScreenshotProtectionChanged, onSignOut, modifier)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileNavHost(
+    familyProfileManager: FamilyProfileManager,
+    familyState: com.example.util.FamilyProfilesState,
+    currentUserId: String,
+    visualTheme: MedZVisualTheme,
+    onSelectVisualTheme: (MedZVisualTheme) -> Unit,
+    onToggleVisualTheme: () -> Unit,
+    onScreenshotProtectionChanged: (Boolean) -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
     val activeProfile = familyState.activeProfile
     val activeProfileId = activeProfile.id
+    val navController = rememberNavController()
 
     // Account-level preferences (PIN lock, screenshot protection, Self onboarding)
     val accountPreferences = remember(currentUserId) { AppPreferences(context, currentUserId) }
@@ -117,7 +144,7 @@ fun MedZNavHost(
     }
     val settings by activeAppPreferences.state.collectAsState()
 
-    val firestoreRepository = remember(currentUserId) { FirestoreRepository(context) }
+    val firestoreRepository = remember(currentUserId) { FirestoreRepository(context, currentUserId) }
     val activeDataRepository: HealthDataRepository = remember(currentUserId, activeProfileId) {
         if (activeProfile.isDefault) {
             firestoreRepository
@@ -136,7 +163,7 @@ fun MedZNavHost(
     // Single Source of Truth HealthStore strictly isolated to (authUserId, activeProfileId)
     val activeScopeKey = "$currentUserId::$activeProfileId"
     val healthStore = remember(activeScopeKey) {
-        HealthStore(context, currentUserId, activeDataRepository)
+        HealthStore(currentUserId, activeDataRepository)
     }
     DisposableEffect(healthStore) {
         onDispose { healthStore.close() }
@@ -168,7 +195,11 @@ fun MedZNavHost(
         SmartwatchViewModel(context, currentUserId, activeDataRepository, activeAppPreferences)
     }
     DisposableEffect(smartwatchViewModel) {
-        onDispose { smartwatchViewModel.close() }
+        onDispose {
+            smartwatchViewModel.close()
+            listOf(homeViewModel, assistantViewModel, healthViewModel, prescriptionViewModel,
+                recordsViewModel, discoveryViewModel, profileViewModel).forEach { it.viewModelScope.cancel() }
+        }
     }
     LaunchedEffect(activeScopeKey) {
         smartwatchViewModel.syncOnOpenIfEnabled()
@@ -176,7 +207,13 @@ fun MedZNavHost(
 
     val sharedHealthState by healthStore.state.collectAsState()
     val profileControls by profileViewModel.controls.collectAsState()
-    val bleWatchState by smartwatchViewModel.bleState.collectAsState()
+    val ble by smartwatchViewModel.bleState.collectAsState()
+    val connectedWatch by remember(smartwatchViewModel) {
+        derivedStateOf {
+            if (ble.connectionStatus == BleConnectionStatus.CONNECTED || ble.connectionStatus == BleConnectionStatus.STREAMING)
+                ble.connectedDeviceName ?: "BLE Live" else null
+        }
+    }
     val watchUiState by smartwatchViewModel.uiState.collectAsState()
     var isPinUnlocked by remember(currentUserId) { mutableStateOf(!accountSettings.hasAppPin) }
 
@@ -191,34 +228,14 @@ fun MedZNavHost(
         }
     }
 
-    val displayHealthState = remember(
-        sharedHealthState,
-        watchUiState.isDemoStreamEnabled,
-        settings.watchSyncHeartRate,
-        settings.watchSyncSteps,
-        settings.watchSyncSleep
-    ) {
-        DemoWatchStream.applyOverlay(
-            realState = sharedHealthState,
-            enabled = watchUiState.isDemoStreamEnabled,
-            settings = settings,
-            liveDemoBpm = null
-        )
-    }
-
-    val bleConnected = bleWatchState.connectionStatus == BleConnectionStatus.CONNECTED ||
-        bleWatchState.connectionStatus == BleConnectionStatus.STREAMING
     val watchStatusSummary = remember(
-        bleWatchState.connectedDeviceName,
-        bleConnected,
+        connectedWatch,
         watchUiState.healthConnectStatus,
-        watchUiState.isDemoStreamEnabled,
         settings.watchLastSyncMs,
         settings.pairedBleName
     ) {
         when {
-            watchUiState.isDemoStreamEnabled -> "Demo Stream"
-            bleConnected -> bleWatchState.connectedDeviceName ?: "BLE Live"
+            connectedWatch != null -> connectedWatch!!
             watchUiState.healthConnectStatus.hasAnyForegroundReadPermission && settings.watchLastSyncMs > 0L ->
                 "Synced ${ClinicalEvaluator.relativeTimeLabel(settings.watchLastSyncMs)}"
             watchUiState.healthConnectStatus.hasAnyForegroundReadPermission -> "Health Connect ready"
@@ -243,7 +260,7 @@ fun MedZNavHost(
     // Gate 2: First-Time Onboarding & Privacy Consent (only for default Self profile)
     if (activeProfile.isDefault && !accountSettings.onboardingCompleted) {
         OnboardingScreen(
-            initialName = sharedHealthState.fullDisplayName.takeIf { it != "Med Z Member" } ?: "",
+            initialName = sharedHealthState.fullDisplayName,
             isSaving = profileControls.isSaving,
             onComplete = { fullName, age, gender, bloodGroup, allergies, emergency ->
                 profileViewModel.updateProfile(
@@ -319,14 +336,17 @@ fun MedZNavHost(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
+                    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    val dockVisible = showBottomBar && !useSideRail && !isImeVisible
+                    val backdrop = rememberGlassBackdrop(dockVisible)
                     NavHost(
                         navController = navController,
                         startDestination = Screen.Home.route,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().recordBackdrop(backdrop)
                     ) {
                         composable(Screen.Home.route) {
                             HomeScreen(
-                                state = displayHealthState,
+                                state = sharedHealthState,
                                 onToggleTheme = onToggleVisualTheme,
                                 onRetry = { homeViewModel.refresh() },
                                 onCallEmergency = ::dialPhoneNumber,
@@ -348,7 +368,6 @@ fun MedZNavHost(
                                 watchStatusSummary = watchStatusSummary,
                                 onNavigateToSmartwatch = { navController.navigate(Screen.Smartwatch.route) },
                                 appPreferences = activeAppPreferences,
-                                isDemoStreamActive = watchUiState.isDemoStreamEnabled,
                                 liveWatchBpmFlow = smartwatchViewModel.liveHeartRateStream,
                                 topRightProfileAction = {
                                     ProfileSwitcherChip(
@@ -360,19 +379,22 @@ fun MedZNavHost(
                         }
 
                         composable(Screen.Assistant.route) {
-                            AssistantScreen(
-                                viewModel = assistantViewModel,
-                                settings = settings,
-                                onToggleShareContext = { activeAppPreferences.setAiShareHealthContext(it) },
-                                onCallEmergency = ::dialPhoneNumber,
-                                onAttachPrescription = { navController.navigate(Screen.ScanPrescription.route) },
-                                topRightProfileAction = {
-                                    ProfileSwitcherChip(
-                                        activeProfile = activeProfile,
-                                        onClick = { showProfileMenuSheet = true }
-                                    )
-                                }
-                            )
+                            key(activeScopeKey) {
+                                AssistantScreen(
+                                    viewModel = assistantViewModel,
+                                    showBottomDock = !useSideRail,
+                                    settings = settings,
+                                    onToggleShareContext = { activeAppPreferences.setAiShareHealthContext(it) },
+                                    onCallEmergency = ::dialPhoneNumber,
+                                    onAttachPrescription = { navController.navigate(Screen.ScanPrescription.route) },
+                                    topRightProfileAction = {
+                                        ProfileSwitcherChip(
+                                            activeProfile = activeProfile,
+                                            onClick = { showProfileMenuSheet = true }
+                                        )
+                                    }
+                                )
+                            }
                         }
 
                         composable(Screen.Health.route) {
@@ -381,8 +403,7 @@ fun MedZNavHost(
                                 settings = settings,
                                 onOpenEcgRecording = { navController.navigate(Screen.EcgRecording.route) },
                                 onOpenSmartwatch = { navController.navigate(Screen.Smartwatch.route) },
-                                overrideState = displayHealthState,
-                                isDemoStreamActive = watchUiState.isDemoStreamEnabled,
+                                overrideState = sharedHealthState,
                                 liveWatchBpmFlow = smartwatchViewModel.liveHeartRateStream,
                                 appPreferences = activeAppPreferences,
                                 openLogVitalsSignal = openLogVitalsSignal,
@@ -453,7 +474,6 @@ fun MedZNavHost(
                                 },
                                 watchStatusSummary = watchStatusSummary,
                                 onSignOutComplete = {
-                                    smartwatchViewModel.setDemoStreamEnabled(false)
                                     smartwatchViewModel.cancelBackgroundSync()
                                     smartwatchViewModel.disconnectBleWatch()
                                     onSignOut()
@@ -474,7 +494,7 @@ fun MedZNavHost(
                             BackHandler { navController.popBackStack() }
                             SmartwatchScreen(
                                 viewModel = smartwatchViewModel,
-                                sharedHealthState = displayHealthState,
+                                sharedHealthState = sharedHealthState,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -557,14 +577,14 @@ fun MedZNavHost(
                     }
 
                     // Floating Translucent 4-Tab + Center '+' Pill Bar (auto-hides cleanly when soft keyboard is open)
-                    val isImeVisible = WindowInsets.isImeVisible
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showBottomBar && !useSideRail && !isImeVisible,
+                        visible = dockVisible,
                         enter = fadeIn() + slideInVertically { it / 2 },
                         exit = fadeOut() + slideOutVertically { it / 2 },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
                         FloatingPillTabBar(
+                            backdrop = backdrop,
                             items = BottomNavItems,
                             currentRoute = currentRoute,
                             onSelect = { screen -> navigateTopLevel(screen.route) },
@@ -642,4 +662,3 @@ fun MedZNavHost(
         }
     }
 }
-

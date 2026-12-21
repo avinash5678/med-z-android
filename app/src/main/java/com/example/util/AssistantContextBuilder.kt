@@ -64,8 +64,9 @@ object AssistantContextBuilder {
         }
 
         // 2. Prescriptions & Active Daily Schedule
-        if (settings.scheduledMedications.isNotEmpty()) {
-            val scheduleSummary = settings.scheduledMedications.joinToString("; ") { med ->
+        val schedule = sharedState.activeSchedule(settings.scheduledMedications)
+        if (schedule.isNotEmpty()) {
+            val scheduleSummary = schedule.joinToString("; ") { med ->
                 val slots = med.slots.joinToString("/") { it.label }
                 "${med.displayTitle} [$slots]"
             }
@@ -75,8 +76,8 @@ object AssistantContextBuilder {
                 AttachableContextItem(
                     id = "med_daily_schedule",
                     category = ContextCategory.MEDICATIONS,
-                    chipLabel = "Daily Meds (${settings.scheduledMedications.size})",
-                    subtitle = settings.scheduledMedications.joinToString(", ") { it.name },
+                    chipLabel = "Daily Meds (${schedule.size})",
+                    subtitle = schedule.joinToString(", ") { it.name },
                     serializedBlock = "Current Daily Medication Schedule: $scheduleSummary$allergyNote"
                 )
             )

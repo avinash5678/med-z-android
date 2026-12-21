@@ -10,11 +10,9 @@ data class Medicine(
     val manufacturer: String,
     val description: String,
     val uses: List<String>,
-    val dosageInfo: String,
     val sideEffects: List<String>,
     val warnings: String,
     val prescriptionRequired: Boolean,
-    val priceEstimate: String
 )
 
 data class LabTest(
@@ -27,7 +25,6 @@ data class LabTest(
     val turnaroundTime: String,
     val whyTaken: String,
     val normalRange: String,
-    val priceEstimate: String
 )
 
 enum class CareCategory {

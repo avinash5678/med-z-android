@@ -31,6 +31,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Phase4CompanionUnitTest {
+    @Test
+    fun scheduledAdherenceCountsOnlyCurrentSlotsForThisProfile() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = com.example.util.AppPreferences(context, "schedule_" + System.nanoTime())
+        val med = com.example.util.ScheduledMedication(name = "A", prescriptionId = "rx", slots = listOf(DoseSlot.MORNING, DoseSlot.NIGHT))
+        prefs.addScheduledMedications(listOf(med))
+        prefs.setDoseLogStatus(med.id, DoseSlot.NIGHT, com.example.util.DoseLogStatus.TAKEN)
+        assertEquals(50, prefs.getMedicationAdherencePercent("rx"))
+        assertEquals(null, prefs.getMedicationAdherencePercent("other"))
+    }
+
 
     @Test
     fun familyProfileManager_migratesLegacySelfSafelyAndCrudIsolatesDependents() {
@@ -105,7 +116,10 @@ class Phase4CompanionUnitTest {
         assertTrue(momRepo.observeChatMessages(authUid).first().isEmpty())
 
         // Write records exclusively to Mom
-        momRepo.logMetric(HealthMetric(heartRate = 76, steps = 4200, date = "2026-12-19"))
+        momRepo.logMetric(HealthMetric(heartRate = 76, source = "ble_watch", rrIntervalsMs = listOf(780, 792), recordedAtMs = 123456789L, date = "1970-01-02"))
+        val reloaded = LocalFamilyDataRepository(context, authUid, mom).observeMetrics(authUid).first().single()
+        assertEquals(listOf(780, 792), reloaded.measuredIntervals)
+        assertEquals(123456789L, reloaded.effectiveRecordedAtMs)
         momRepo.addPrescription(Prescription(doctorName = "Dr. Rao", date = "2026-12-19", medicationsSummary = "Amlodipine 5mg"))
         momRepo.addRecord(HealthRecord(title = "Lipid Panel", category = "Lab", date = "2026-12-19"))
         momRepo.saveChatMessage(ChatMessage(role = "user", content = "Check Mom's cholesterol"))
@@ -130,6 +144,9 @@ class Phase4CompanionUnitTest {
         val selfProfile = FamilyProfile.createDefaultSelf()
 
         val cache = EmergencyIdCache(context, authUid, selfProfile)
+        val emptyPayload = EmergencyIdSerializer.buildQrPlainTextPayload(cache.state.value)
+        assertFalse(emptyPayload.contains("Name:"))
+        assertFalse(emptyPayload.contains("Allergies:"))
         val savedData = EmergencyMedicalIdData(
             profileId = selfProfile.id,
             relationship = "Self",

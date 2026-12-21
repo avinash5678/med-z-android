@@ -1,5 +1,9 @@
 package com.example.ui.screens.discovery
 
+import com.example.ui.components.ink
+import com.example.ui.components.glassClick
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,25 +48,21 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MyLocation
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,7 +105,7 @@ import com.example.util.ExternalUrlHelper
 import com.example.util.NearbyCareParser
 import java.util.Locale
 
-private val DiscoveryCardCorner = 20.dp
+private val DiscoveryCardCorner = MedZRadii.card
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -214,7 +214,7 @@ fun DiscoveryScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .testTag("discovery_screen_list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 52.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (isCareFinderMode) {
@@ -251,19 +251,17 @@ fun DiscoveryScreen(
                                 val selected = state.sortOption == option
                                 Surface(
                                     shape = RoundedCornerShape(MedZRadii.chip),
-                                    color = if (selected) colors.tabActiveBg else colors.cardSurface,
-                                    border = if (selected) null else BorderStroke(0.75.dp, colors.divider),
+                                    color = Color.Transparent,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(MedZRadii.chip))
-                                        .clickable(role = Role.Tab) { viewModel.selectSortOption(option) }
+                                        .glassClick(if (selected) Glass.Thumb else Glass.Track, role = Role.Tab) { viewModel.selectSortOption(option) }
                                         .testTag("sort_${option.name.lowercase()}")
                                 ) {
                                     Text(
                                         text = option.label,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) colors.tabActiveIcon else colors.inkSecondary,
+                                        color = colors.inkPrimary,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     )
                                 }
@@ -313,17 +311,12 @@ fun DiscoveryScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSecondary
                                 )
-                                Button(
+                                GlassButton(
                                     onClick = {
                                         locationInput = ""
                                         dialogValidationError = null
                                         showEditLocationDialog = true
                                     },
-                                    shape = RoundedCornerShape(MedZRadii.chip),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.tabActiveBg,
-                                        contentColor = colors.tabActiveIcon
-                                    ),
                                     modifier = Modifier.height(48.dp)
                                 ) {
                                     Text("Enter City / PIN Code", fontWeight = FontWeight.Bold)
@@ -428,7 +421,7 @@ fun DiscoveryScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Icon(
-                                                    imageVector = Icons.Outlined.OpenInNew,
+                                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                                     contentDescription = "Open source",
                                                     tint = colors.inkMuted,
                                                     modifier = Modifier.size(12.dp)
@@ -448,7 +441,7 @@ fun DiscoveryScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(colors.cardSurface)
-                            .border(0.75.dp, colors.divider.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .border(0.75.dp, colors.divider, RoundedCornerShape(14.dp))
                             .padding(12.dp),
                         verticalAlignment = Alignment.Top
                     ) {
@@ -499,11 +492,7 @@ fun DiscoveryScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (state.activeTab == DiscoveryTab.LAB_TESTS) {
-                                DiscoveryRepository.INDIA_PRICE_DISCLAIMER
-                            } else {
-                                DiscoveryRepository.INDIA_MED_PRICE_DISCLAIMER
-                            },
+                            text = DiscoveryRepository.GUIDE_NOTICE,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = colors.inkPrimary
@@ -602,7 +591,7 @@ fun DiscoveryScreen(
                 }
             },
             confirmButton = {
-                Button(
+                GlassButton(
                     onClick = {
                         if (viewModel.setManualLocation(locationInput)) {
                             showEditLocationDialog = false
@@ -610,19 +599,14 @@ fun DiscoveryScreen(
                             dialogValidationError = "Enter a valid Indian city/locality or 6-digit PIN code."
                         }
                     },
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    ),
                     modifier = Modifier.testTag("save_manual_location_button")
                 ) {
                     Text("Search Area", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showEditLocationDialog = false }) {
-                    Text("Cancel", color = colors.inkSecondary)
+                GlassButton(variant = Glass.Clear, onClick = { showEditLocationDialog = false }) {
+                    Text("Cancel", color = colors.inkPrimary)
                 }
             }
         )
@@ -659,16 +643,11 @@ fun DiscoveryScreen(
                             color = colors.inkSecondary
                         )
                     }
-                    SourceBadge(
-                        label = selectedMedicine.priceEstimate,
-                        containerColor = colors.bentoMint,
-                        contentColor = colors.inkPrimary
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = DiscoveryRepository.INDIA_MED_PRICE_DISCLAIMER,
+                    text = DiscoveryRepository.GUIDE_NOTICE,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkMuted
                 )
@@ -700,7 +679,7 @@ fun DiscoveryScreen(
                     color = colors.inkPrimary
                 )
                 Text(
-                    text = selectedMedicine.dosageInfo,
+                    text = "Follow your own prescription. Confirm doses with your clinician.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
@@ -750,11 +729,12 @@ fun DiscoveryScreen(
                                 lineHeight = 19.sp
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = { viewModel.retryAiMedicineInsight() },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text("Retry AI Overview", fontWeight = FontWeight.Bold, color = colors.accent)
+                                Text("Retry AI Overview", fontWeight = FontWeight.Bold, color = colors.inkPrimary)
                             }
                         } else {
                             Text(
@@ -768,7 +748,7 @@ fun DiscoveryScreen(
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
-                Button(
+                GlassButton(
                     onClick = {
                         val name = selectedMedicine.name
                         viewModel.selectMedicine(null)
@@ -777,11 +757,6 @@ fun DiscoveryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    )
                 ) {
                     Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -822,15 +797,10 @@ fun DiscoveryScreen(
                             color = colors.inkSecondary
                         )
                     }
-                    SourceBadge(
-                        label = selectedLab.priceEstimate,
-                        containerColor = colors.bentoMint,
-                        contentColor = colors.inkPrimary
-                    )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = DiscoveryRepository.INDIA_PRICE_DISCLAIMER,
+                    text = DiscoveryRepository.GUIDE_NOTICE,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkMuted
                 )
@@ -853,7 +823,7 @@ fun DiscoveryScreen(
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
-                Button(
+                GlassButton(
                     onClick = {
                         val name = selectedLab.testName
                         viewModel.selectLabTest(null)
@@ -862,11 +832,6 @@ fun DiscoveryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    )
                 ) {
                     Icon(imageVector = Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -897,7 +862,7 @@ private fun DiscoveryStickyHeader(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = colors.cardGlass,
+        color = colors.canvasTop.copy(alpha = 0.96f),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -941,12 +906,10 @@ private fun DiscoveryStickyHeader(
                 }
                 Surface(
                     shape = RoundedCornerShape(MedZRadii.chip),
-                    color = colors.iconButtonBg,
-                    border = BorderStroke(0.75.dp, colors.divider),
+                    color = Color.Transparent,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .clickable(role = Role.Button) {
+                        .glassClick(Glass.Clear) {
                             onSelectTab(if (isCareFinder) DiscoveryTab.LAB_TESTS else DiscoveryTab.LABS)
                         }
                         .testTag(
@@ -1020,11 +983,10 @@ private fun DiscoveryStickyHeader(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(MedZRadii.chip),
-                                color = colors.tabActiveBg,
+                                color = Color.Transparent,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .clickable(enabled = !isDetectingLocation, role = Role.Button) {
+                                    .glassClick(Glass.Primary, enabled = !isDetectingLocation) {
                                         onDetectLocation()
                                     }
                                     .testTag("detect_location_button")
@@ -1036,14 +998,14 @@ private fun DiscoveryStickyHeader(
                                     if (isDetectingLocation) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(13.dp),
-                                            color = colors.tabActiveIcon,
+                                            color = Glass.Primary.ink,
                                             strokeWidth = 2.dp
                                         )
                                     } else {
                                         Icon(
                                             imageVector = Icons.Outlined.MyLocation,
                                             contentDescription = "Detect location",
-                                            tint = colors.tabActiveIcon,
+                                            tint = Glass.Primary.ink,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -1052,18 +1014,17 @@ private fun DiscoveryStickyHeader(
                                         text = "Detect",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = colors.tabActiveIcon
+                                        color = Glass.Primary.ink
                                     )
                                 }
                             }
 
                             Surface(
                                 shape = RoundedCornerShape(MedZRadii.chip),
-                                color = colors.iconButtonBg,
+                                color = Color.Transparent,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .clickable(role = Role.Button) { onEditLocation() }
+                                    .glassClick(Glass.Clear) { onEditLocation() }
                                     .testTag("edit_location_button")
                             ) {
                                 Row(
@@ -1125,7 +1086,7 @@ private fun DiscoveryStickyHeader(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.bentoMint)
-                        .border(0.75.dp, colors.divider.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .border(0.75.dp, colors.divider, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("labs_booking_context_banner"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1155,7 +1116,6 @@ private fun DiscoveryStickyHeader(
                         icon = Icons.Rounded.Close,
                         contentDescription = "Clear lab test filter",
                         onClick = onClearBookingTests,
-                        containerColor = colors.cardSurface,
                         size = 32.dp,
                         modifier = Modifier.testTag("clear_labs_booking_context")
                     )
@@ -1163,7 +1123,7 @@ private fun DiscoveryStickyHeader(
             }
         }
     }
-    HorizontalDivider(thickness = 0.75.dp, color = colors.divider.copy(alpha = 0.7f))
+    HorizontalDivider(thickness = 0.75.dp, color = colors.divider)
 }
 
 @Composable
@@ -1184,15 +1144,10 @@ private fun DoctorSpecialtyStrip(
             val selected = selectedSpecialty == spec
             Surface(
                 shape = RoundedCornerShape(MedZRadii.chip),
-                color = if (selected) colors.bentoButter else colors.cardSurface,
-                border = BorderStroke(
-                    width = 0.75.dp,
-                    color = if (selected) Color.Transparent else colors.divider
-                ),
+                color = Color.Transparent,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .clickable(role = Role.Tab) { onSelectSpecialty(spec) }
+                    .glassClick(if (selected) Glass.Thumb else Glass.Track, role = Role.Tab) { onSelectSpecialty(spec) }
                     .testTag("specialty_chip_${spec.lowercase().replace(" ", "_")}")
             ) {
                 Text(
@@ -1221,14 +1176,12 @@ private fun CatalogSearchBar(
         }
     }
 
-    val searchBg = Color(0xFFE5E5EA)
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(searchBg)
+            .clip(RoundedCornerShape(MedZRadii.chip))
+            .background(colors.cardSurface)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1274,7 +1227,6 @@ private fun CatalogSearchBar(
                     localQuery = ""
                     onQueryChange("")
                 },
-                containerColor = Color.Transparent,
                 size = 32.dp
             )
         }
@@ -1481,14 +1433,9 @@ private fun NearbyCarePlaceCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = onDirections,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    border = BorderStroke(0.75.dp, colors.divider),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.iconButtonBg.copy(alpha = 0.7f),
-                        contentColor = colors.inkPrimary
-                    ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -1511,13 +1458,8 @@ private fun NearbyCarePlaceCard(
                     )
                 }
 
-                Button(
+                GlassButton(
                     onClick = onBookAppointment,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent
-                    ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1.25f)
@@ -1593,11 +1535,6 @@ fun MedicineCard(medicine: Medicine, onClick: () -> Unit) {
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            SourceBadge(
-                label = medicine.priceEstimate,
-                containerColor = colors.iconButtonBg,
-                contentColor = colors.inkPrimary
-            )
         }
     }
 }
@@ -1653,11 +1590,6 @@ fun LabTestCard(test: LabTest, onClick: () -> Unit) {
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            SourceBadge(
-                label = test.priceEstimate,
-                containerColor = colors.bentoMint.copy(alpha = 0.7f),
-                contentColor = colors.inkPrimary
-            )
         }
     }
 }

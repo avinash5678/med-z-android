@@ -20,6 +20,11 @@ import org.junit.Test
 import java.io.File
 
 class ClinicalAndHardeningUnitTest {
+    @Test
+    fun privateGeminiKeyIsNotCompiledIntoBuildConfig() {
+        assertTrue(BuildConfig::class.java.declaredFields.none { it.name == "GEMINI_API_KEY" })
+    }
+
 
     @Test
     fun clinicalRanges_evaluateBloodPressureAccurately() {
@@ -96,31 +101,27 @@ class ClinicalAndHardeningUnitTest {
     }
 
     @Test
-    fun hrvAndInsights_requireMinimumThreeRealHeartRateReadings() {
-        val zero = emptyList<HealthMetric>()
-        assertNull(ClinicalEvaluator.computeHrvSdnnMs(zero))
-        assertNull(ClinicalEvaluator.computeInsightMessage(zero, age = 30))
+    fun streakRequiresThreeRealLogsAndCountsDistinctLocalDays() {
+        val day = java.util.Calendar.getInstance()
+        val today = HealthMetric(heartRate = 70, recordedAtMs = day.timeInMillis)
+        day.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val yesterday = today.copy(recordedAtMs = day.timeInMillis)
+        assertEquals(0, ClinicalEvaluator.computeLoggingStreakDays(listOf(today, yesterday)))
+        assertEquals(2, ClinicalEvaluator.computeLoggingStreakDays(listOf(today, yesterday, today.copy(heartRate = 72))))
+    }
 
-        val two = listOf(
-            HealthMetric(heartRate = 72),
-            HealthMetric(heartRate = 78)
-        )
-        assertNull(ClinicalEvaluator.computeHrvSdnnMs(two))
-        val promptMsg = ClinicalEvaluator.computeInsightMessage(two, age = 30)
-        assertNotNull(promptMsg)
-        assertTrue(promptMsg!!.contains("Log 1 more"))
-
-        val three = listOf(
-            HealthMetric(heartRate = 68),
-            HealthMetric(heartRate = 74),
-            HealthMetric(heartRate = 80)
-        )
-        val hrv = ClinicalEvaluator.computeHrvSdnnMs(three)
-        assertNotNull(hrv)
-        assertTrue(hrv!! > 0)
-        val insight = ClinicalEvaluator.computeInsightMessage(three, age = 30)
-        assertNotNull(insight)
-        assertTrue(insight!!.contains("across 3 readings"))
+    @Test
+    fun hrvRequiresThreeMeasuredIntervalLogs() {
+        val manual = HealthMetric(heartRate = 70)
+        assertNull(ClinicalEvaluator.computeInsightMessage(emptyList()))
+        assertNull(ClinicalEvaluator.computeHrvSdnnMs(List(3) { manual }))
+        val logs = listOf(800, 820, 840).map {
+            manual.copy(source = "ble_watch", rrIntervalsMs = listOf(it))
+        }
+        assertNull(ClinicalEvaluator.computeHrvSdnnMs(logs.take(2) + manual))
+        assertEquals(20, ClinicalEvaluator.computeHrvSdnnMs(logs))
+        assertEquals(0, ClinicalEvaluator.computeHrvSdnnMs(List(3) { logs.first() }))
+        assertTrue(ClinicalEvaluator.computeInsightMessage(logs)!!.contains("20 ms"))
     }
 
     @Test

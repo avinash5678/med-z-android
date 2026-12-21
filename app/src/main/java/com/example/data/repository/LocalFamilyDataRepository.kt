@@ -197,15 +197,12 @@ class LocalFamilyDataRepository(
         chatFlow.value = emptyList()
     }
 
-    override suspend fun purgeLegacySampleDataOnce(context: Context, userId: String) {
-        // Secondary family profiles always start cleanly empty with zero legacy sample data.
-    }
 
     // -------------------------------------------------------------
     // Local JSON Serialization
     // -------------------------------------------------------------
     private fun readProfile(): UserProfile {
-        val raw = prefs.getString(KEY_PROFILE, null)
+        val raw = runCatching { prefs.getString(KEY_PROFILE, null) }.getOrNull()
         if (raw.isNullOrBlank()) {
             return UserProfile(
                 id = initialMember.id,
@@ -253,7 +250,7 @@ class LocalFamilyDataRepository(
     }
 
     private fun readMetrics(): List<HealthMetric> {
-        val raw = prefs.getString(KEY_METRICS, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_METRICS, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -265,6 +262,9 @@ class LocalFamilyDataRepository(
                             userId = authUserId,
                             date = o.optString("date"),
                             heartRate = o.optIntOrNull("heartRate"),
+                            rrIntervalsMs = o.optJSONArray("rrIntervalsMs")?.takeIf { it.length() <= 255 }?.let { arr ->
+                                List(arr.length()) { arr.optInt(it) }
+                            }.orEmpty(),
                             bloodPressureSys = o.optIntOrNull("bloodPressureSys"),
                             bloodPressureDia = o.optIntOrNull("bloodPressureDia"),
                             bloodSugar = o.optIntOrNull("bloodSugar"),
@@ -291,6 +291,7 @@ class LocalFamilyDataRepository(
                     put("id", m.id)
                     put("date", m.date)
                     m.heartRate?.let { put("heartRate", it) }
+                    put("rrIntervalsMs", JSONArray(m.measuredIntervals))
                     m.bloodPressureSys?.let { put("bloodPressureSys", it) }
                     m.bloodPressureDia?.let { put("bloodPressureDia", it) }
                     m.bloodSugar?.let { put("bloodSugar", it) }
@@ -309,7 +310,7 @@ class LocalFamilyDataRepository(
     }
 
     private fun readPrescriptions(): List<Prescription> {
-        val raw = prefs.getString(KEY_PRESCRIPTIONS, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_PRESCRIPTIONS, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -355,7 +356,7 @@ class LocalFamilyDataRepository(
     }
 
     private fun readAppointments(): List<Appointment> {
-        val raw = prefs.getString(KEY_APPOINTMENTS, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_APPOINTMENTS, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -401,7 +402,7 @@ class LocalFamilyDataRepository(
     }
 
     private fun readRecords(): List<HealthRecord> {
-        val raw = prefs.getString(KEY_RECORDS, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_RECORDS, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -445,7 +446,7 @@ class LocalFamilyDataRepository(
     }
 
     private fun readChatMessages(): List<ChatMessage> {
-        val raw = prefs.getString(KEY_CHAT, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_CHAT, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {

@@ -23,6 +23,8 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.print.pdf.PrintedPdfDocument
 import android.provider.MediaStore
+import android.text.StaticLayout
+import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -279,6 +281,49 @@ object EmergencyQrHelper {
     }
 
     fun printWalletCard(context: Context, bitmap: Bitmap, jobName: String = "Med Z Emergency Wallet Card") {
+        printPage(context, jobName, "medz_emergency_card.pdf", null) { canvas ->
+            val pageW = canvas.width.toFloat()
+            val pageH = canvas.height.toFloat()
+            val margin = 36f
+            val scale = minOf(
+                (pageW - margin * 2f) / bitmap.width.toFloat(),
+                (pageH - margin * 2f) / bitmap.height.toFloat()
+            )
+            val drawW = bitmap.width * scale
+            val drawH = bitmap.height * scale
+            val left = (pageW - drawW) / 2f
+            val top = (pageH - drawH) / 2f
+            canvas.drawBitmap(
+                bitmap,
+                null,
+                RectF(left, top, left + drawW, top + drawH),
+                null
+            )
+        }
+    }
+
+    fun printVisitBrief(context: Context, text: String) {
+        val attributes = PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()
+        printPage(context, "Med Z Doctor Visit Brief", "medz_visit_brief.pdf", attributes) { canvas ->
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f }
+            val width = canvas.width - 64
+            val height = canvas.height - 64
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setLineSpacing(2f, 1f).build()
+            val scale = minOf(1f, height.toFloat() / layout.height)
+            canvas.translate(32f, 32f)
+            canvas.scale(scale, scale)
+            layout.draw(canvas)
+        }
+    }
+
+    private fun printPage(
+        context: Context,
+        jobName: String,
+        fileName: String,
+        defaults: PrintAttributes?,
+        draw: (Canvas) -> Unit
+    ) {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val adapter = object : PrintDocumentAdapter() {
             private var attributes: PrintAttributes? = null
@@ -295,7 +340,7 @@ object EmergencyQrHelper {
                     callback.onLayoutCancelled()
                     return
                 }
-                val info = PrintDocumentInfo.Builder("medz_emergency_card.pdf")
+                val info = PrintDocumentInfo.Builder(fileName)
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
                     .setPageCount(1)
                     .build()
@@ -311,30 +356,16 @@ object EmergencyQrHelper {
                 val attrs = attributes ?: PrintAttributes.Builder().build()
                 val pdfDoc = PrintedPdfDocument(context, attrs)
                 try {
-                    val page = pdfDoc.startPage(0)
                     if (cancellationSignal?.isCanceled == true) {
                         callback.onWriteCancelled()
-                        pdfDoc.close()
                         return
                     }
-                    val pageW = page.info.pageWidth.toFloat()
-                    val pageH = page.info.pageHeight.toFloat()
-                    val margin = 36f
-                    val scale = minOf(
-                        (pageW - margin * 2f) / bitmap.width.toFloat(),
-                        (pageH - margin * 2f) / bitmap.height.toFloat()
-                    )
-                    val drawW = bitmap.width * scale
-                    val drawH = bitmap.height * scale
-                    val left = (pageW - drawW) / 2f
-                    val top = (pageH - drawH) / 2f
-                    page.canvas.drawBitmap(
-                        bitmap,
-                        null,
-                        RectF(left, top, left + drawW, top + drawH),
-                        null
-                    )
-                    pdfDoc.finishPage(page)
+                    val page = pdfDoc.startPage(0)
+                    try {
+                        draw(page.canvas)
+                    } finally {
+                        pdfDoc.finishPage(page)
+                    }
                     FileOutputStream(destination.fileDescriptor).use { out ->
                         pdfDoc.writeTo(out)
                     }
@@ -346,6 +377,6 @@ object EmergencyQrHelper {
                 }
             }
         }
-        printManager.print(jobName, adapter, null)
+        printManager.print(jobName, adapter, defaults)
     }
 }

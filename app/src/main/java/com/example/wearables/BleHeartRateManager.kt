@@ -47,6 +47,8 @@ data class BleUiState(
     val connectionStatus: BleConnectionStatus = BleConnectionStatus.DISCONNECTED,
     val connectedDeviceName: String? = null,
     val connectedDeviceAddress: String? = null,
+    val batteryPercent: Int? = null,
+    val lastRrMs: Int? = null,
     val liveBpm: Int? = null,
     val liveTimestampMs: Long = 0L,
     val errorMessage: String? = null
@@ -58,14 +60,14 @@ data class BleUiState(
  */
 class BleHeartRateManager(
     context: Context,
-    private val onHeartRateSample: (bpm: Int, deviceName: String, timestampMs: Long) -> Unit = { _, _, _ -> }
+    private val onHeartRateSample: (bpm: Int, deviceName: String, timestampMs: Long, intervals: List<Int>) -> Unit = { _, _, _, _ -> }
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bluetoothManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter
 
-    private var activeGatt: BluetoothGatt? = null
+    @Volatile private var activeGatt: BluetoothGatt? = null
     private var scanCallback: ScanCallback? = null
     private var stopScanRunnable: Runnable? = null
 
@@ -225,63 +227,61 @@ class BleHeartRateManager(
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                if (status != BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    mainHandler.post {
-                        _state.value = _state.value.copy(
-                            connectionStatus = BleConnectionStatus.DISCONNECTED,
-                            liveBpm = null,
-                            errorMessage = "Watch disconnected (status $status)."
-                        )
-                    }
-                    closeGattQuietly(gatt)
-                    return
-                }
-                when (newState) {
-                    BluetoothProfile.STATE_CONNECTED -> {
-                        mainHandler.post {
-                            _state.value = _state.value.copy(
-                                connectionStatus = BleConnectionStatus.CONNECTED,
-                                errorMessage = null
-                            )
+                mainHandler.post {
+                    if (activeGatt !== gatt) return@post
+                    if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        disconnect()
+                        if (status != BluetoothGatt.GATT_SUCCESS) {
+                            _state.value = _state.value.copy(errorMessage = "Watch disconnected (status $status).")
                         }
-                        runCatching { gatt.discoverServices() }
-                    }
-                    BluetoothProfile.STATE_DISCONNECTED -> {
-                        mainHandler.post {
-                            _state.value = _state.value.copy(
-                                connectionStatus = BleConnectionStatus.DISCONNECTED,
-                                liveBpm = null
-                            )
-                        }
-                        closeGattQuietly(gatt)
+                    } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        _state.value = _state.value.copy(connectionStatus = BleConnectionStatus.CONNECTED, errorMessage = null)
+                        if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) disconnect()
                     }
                 }
             }
 
-            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                if (activeGatt !== gatt || descriptor.uuid != BleHeartRateParser.CCCD_UUID) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    mainHandler.post {
-                        _state.value = _state.value.copy(errorMessage = "Could not discover heart-rate service on watch.")
-                    }
+                    subscriptionFailed(gatt)
                     return
                 }
-                val service = gatt.getService(BleHeartRateParser.HEART_RATE_SERVICE_UUID)
-                val hrChar = service?.getCharacteristic(BleHeartRateParser.HEART_RATE_MEASUREMENT_CHAR_UUID)
-                if (hrChar == null) {
-                    mainHandler.post {
-                        _state.value = _state.value.copy(
-                            errorMessage = "This device does not expose the standard BLE Heart Rate service."
-                        )
-                    }
+                runCatching {
+                    gatt.getService(BleHeartRateParser.BATTERY_SERVICE_UUID)
+                        ?.getCharacteristic(BleHeartRateParser.BATTERY_LEVEL_UUID)
+                        ?.let { gatt.readCharacteristic(it) }
+                }
+            }
+
+            @Suppress("DEPRECATION")
+            @Deprecated("Legacy Android callback")
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                onCharacteristicRead(gatt, characteristic, characteristic.value ?: return, status)
+            }
+
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS || characteristic.uuid != BleHeartRateParser.BATTERY_LEVEL_UUID) return
+                mainHandler.post {
+                    if (activeGatt === gatt) _state.value = _state.value.copy(batteryPercent = BleHeartRateParser.parseBattery(value))
+                }
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (activeGatt !== gatt) return
+                val hrChar = gatt.getService(BleHeartRateParser.HEART_RATE_SERVICE_UUID)
+                    ?.getCharacteristic(BleHeartRateParser.HEART_RATE_MEASUREMENT_CHAR_UUID)
+                if (status != BluetoothGatt.GATT_SUCCESS || hrChar == null) {
+                    subscriptionFailed(gatt)
                     return
                 }
-                enableHeartRateNotifications(gatt, hrChar)
+                if (activeGatt === gatt) runCatching { enableHeartRateNotifications(gatt, hrChar) }.onFailure { subscriptionFailed(gatt) }
             }
 
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
                 if (characteristic.uuid == BleHeartRateParser.HEART_RATE_MEASUREMENT_CHAR_UUID) {
-                    handleHeartRateBytes(characteristic.value, displayName)
+                    handleHeartRateBytes(gatt, characteristic.value, displayName)
                 }
             }
 
@@ -291,7 +291,7 @@ class BleHeartRateManager(
                 value: ByteArray
             ) {
                 if (characteristic.uuid == BleHeartRateParser.HEART_RATE_MEASUREMENT_CHAR_UUID) {
-                    handleHeartRateBytes(value, displayName)
+                    handleHeartRateBytes(gatt, value, displayName)
                 }
             }
         }
@@ -316,37 +316,54 @@ class BleHeartRateManager(
         val enabled = gatt.setCharacteristicNotification(hrChar, true)
         val descriptor = hrChar.getDescriptor(BleHeartRateParser.CCCD_UUID)
         if (!enabled || descriptor == null) {
-            mainHandler.post {
-                _state.value = _state.value.copy(errorMessage = "Could not subscribe to live heart-rate updates.")
-            }
+            subscriptionFailed(gatt)
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+        val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == 0
         } else {
             @Suppress("DEPRECATION")
             descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             @Suppress("DEPRECATION")
             gatt.writeDescriptor(descriptor)
         }
+        if (!started) subscriptionFailed(gatt)
     }
 
-    private fun handleHeartRateBytes(bytes: ByteArray?, deviceName: String) {
-        val bpm = BleHeartRateParser.parseHeartRateMeasurement(bytes) ?: return
+    private fun subscriptionFailed(gatt: BluetoothGatt) {
+        mainHandler.post {
+            if (activeGatt !== gatt) return@post
+            disconnect()
+            _state.value = _state.value.copy(errorMessage = "Could not subscribe to live heart-rate updates.")
+        }
+    }
+
+    private val expireSample = Runnable {
+        _state.value = _state.value.copy(connectionStatus = BleConnectionStatus.CONNECTED,
+            liveBpm = null, liveTimestampMs = 0L, lastRrMs = null)
+    }
+
+    private fun handleHeartRateBytes(gatt: BluetoothGatt, bytes: ByteArray?, deviceName: String) {
+        val (bpm, intervals) = BleHeartRateParser.parsePacket(bytes) ?: return
         val nowMs = System.currentTimeMillis()
         mainHandler.post {
+            if (activeGatt !== gatt) return@post
+            mainHandler.removeCallbacks(expireSample)
+            mainHandler.postDelayed(expireSample, 15_000L)
             _state.value = _state.value.copy(
+                lastRrMs = intervals.lastOrNull(),
                 connectionStatus = BleConnectionStatus.STREAMING,
                 liveBpm = bpm,
                 liveTimestampMs = nowMs,
                 errorMessage = null
             )
+            onHeartRateSample(bpm, deviceName, nowMs, intervals)
         }
-        onHeartRateSample(bpm, deviceName, nowMs)
     }
 
     @SuppressLint("MissingPermission")
     fun disconnect() {
+        mainHandler.removeCallbacks(expireSample)
         val gatt = activeGatt
         activeGatt = null
         if (gatt != null) {
@@ -355,14 +372,9 @@ class BleHeartRateManager(
         }
         _state.value = _state.value.copy(
             connectionStatus = BleConnectionStatus.DISCONNECTED,
-            liveBpm = null
+            liveBpm = null, liveTimestampMs = 0L, lastRrMs = null, batteryPercent = null,
+            connectedDeviceName = null, connectedDeviceAddress = null
         )
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun closeGattQuietly(gatt: BluetoothGatt) {
-        if (activeGatt === gatt) activeGatt = null
-        runCatching { gatt.close() }
     }
 
     fun clearError() {

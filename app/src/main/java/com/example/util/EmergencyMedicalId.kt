@@ -32,7 +32,7 @@ data class EmergencyMedicalIdData(
     val lastSavedAtMs: Long = 0L
 ) {
     val isEmpty: Boolean
-        get() = fullName.isBlank() &&
+        get() = fullName.isBlank() && ageOrDob.isBlank() &&
             bloodGroup.isBlank() &&
             allergies.isBlank() &&
             chronicConditions.isBlank() &&
@@ -137,22 +137,21 @@ object EmergencyIdSerializer {
     fun buildQrPlainTextPayload(data: EmergencyMedicalIdData): String {
         val sb = StringBuilder()
         sb.appendLine("EMERGENCY MEDICAL ID")
-        sb.appendLine("Name: ${data.fullName.ifBlank { data.relationship }}")
+        if (data.fullName.isNotBlank()) sb.appendLine("Name: ${data.fullName}")
         if (data.ageOrDob.isNotBlank()) sb.appendLine("Age/DOB: ${data.ageOrDob}")
-        sb.appendLine("Blood Group: ${data.bloodGroup.ifBlank { "Not specified" }}")
-        sb.appendLine("Allergies: ${data.allergies.ifBlank { "None listed" }}")
+        if (data.bloodGroup.isNotBlank()) sb.appendLine("Blood Group: ${data.bloodGroup}")
+        if (data.allergies.isNotBlank()) sb.appendLine("Allergies: ${data.allergies}")
         if (data.chronicConditions.isNotBlank()) {
             sb.appendLine("Conditions: ${data.chronicConditions.take(120)}")
         }
-        sb.appendLine("Key Meds: ${data.activeMedications.ifBlank { "None listed" }.take(150)}")
+        if (data.activeMedications.isNotBlank()) sb.appendLine("Key Meds: ${data.activeMedications}")
         val primaryContact = data.emergencyContacts.firstOrNull { it.phone.isNotBlank() || it.name.isNotBlank() }
         if (primaryContact != null) {
             val contactStr = listOf(primaryContact.name, primaryContact.phone)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
             sb.appendLine("ICE Contact: $contactStr")
-        } else {
-            sb.appendLine("ICE Contact: Not listed")
+
         }
         sb.append("Ref only - Med Z")
         return sb.toString().take(650)
@@ -178,7 +177,7 @@ class EmergencyIdCache(
 
     private fun loadInitial(): EmergencyMedicalIdData {
         val cached = EmergencyIdSerializer.fromJsonString(
-            raw = prefs.getString(KEY_DATA_JSON, null),
+            raw = runCatching { prefs.getString(KEY_DATA_JSON, null) }.getOrNull(),
             fallbackProfileId = profile.id
         )
         return cached ?: EmergencyMedicalIdData(
@@ -223,7 +222,7 @@ class EmergencyIdCache(
         val liveContacts = EmergencyIdSerializer.parseContactsString(up?.emergencyContact)
 
         val liveMedsSummary = buildList {
-            scheduledMedications.forEach { add(it.displayTitle) }
+            sharedState.activeSchedule(scheduledMedications).forEach { add(it.displayTitle) }
             sharedState.activePrescriptions.forEach { rx ->
                 rx.medicationsSummary?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
@@ -244,13 +243,9 @@ class EmergencyIdCache(
             } else {
                 current.emergencyContacts
             },
-            lastSavedAtMs = if (current.lastSavedAtMs > 0L) current.lastSavedAtMs else System.currentTimeMillis()
         )
 
-        if (merged != current || prefs.getString(KEY_DATA_JSON, null) == null) {
-            prefs.edit().putString(KEY_DATA_JSON, EmergencyIdSerializer.toJsonString(merged)).apply()
-            _state.value = merged
-        }
+        if (merged != current) save(merged)
     }
 
     companion object {

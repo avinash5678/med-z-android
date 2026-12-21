@@ -1,5 +1,7 @@
 package com.example
 
+import java.util.Calendar
+import com.example.util.ClinicalEvaluator
 import com.example.data.model.HealthMetric
 import com.example.ui.components.TrendMetricType
 import com.example.ui.components.VitalsTrendSeriesBuilder
@@ -13,6 +15,22 @@ import org.junit.Test
 import java.util.TimeZone
 
 class ChatAndVitalsPolishUnitTest {
+
+    @Test
+    fun hourlyHrvRanges_keepGapsSinglePointsAndDailyExtremes() {
+        fun readings(day: Int, hour: Int, vararg rates: Int) = rates.mapIndexed { minute, rate ->
+            val time = Calendar.getInstance().apply { set(2025, Calendar.JUNE, day, hour, minute) }
+            HealthMetric(heartRate = rate, source = "ble_watch", rrIntervalsMs = listOf(rate * 10), recordedAtMs = time.timeInMillis)
+        }
+        val first = readings(2, 8, 65, 69, 71)
+        val second = readings(3, 8, 60, 72, 80)
+        val single = readings(2, 12, 65, 69, 71)
+        val sparse = readings(2, 9, 65, 69) + readings(3, 9, 60)
+        val low = ClinicalEvaluator.computeHrvSdnnMs(first)!!
+        val high = ClinicalEvaluator.computeHrvSdnnMs(second)!!
+        assertEquals(mapOf(8 to low..high, 12 to low..low),
+            ClinicalEvaluator.hourlyHrvRanges(first + second + single + sparse + HealthMetric(heartRate = 72)))
+    }
 
     @Test
     fun markdownChatFormatter_parsesHeadingsListsTablesAndInlineStyles() {
@@ -97,9 +115,9 @@ class ChatAndVitalsPolishUnitTest {
             recordedAtMs = now - 2_000L
         )
         // Multiple HR metrics 2 days ago to unlock real HRV SDNN
-        val m2a = HealthMetric(id = "m2a", heartRate = 68, recordedAtMs = now - 2 * dayMs + 1000L)
-        val m2b = HealthMetric(id = "m2b", heartRate = 74, recordedAtMs = now - 2 * dayMs + 2000L)
-        val m2c = HealthMetric(id = "m2c", heartRate = 80, recordedAtMs = now - 2 * dayMs + 3000L)
+        val m2a = HealthMetric(id = "m2a", source = "ble_watch", rrIntervalsMs = listOf(885), heartRate = 68, recordedAtMs = now - 2 * dayMs + 1000L)
+        val m2b = HealthMetric(id = "m2b", source = "ble_watch", rrIntervalsMs = listOf(815), heartRate = 74, recordedAtMs = now - 2 * dayMs + 2000L)
+        val m2c = HealthMetric(id = "m2c", source = "ble_watch", rrIntervalsMs = listOf(760), heartRate = 80, recordedAtMs = now - 2 * dayMs + 3000L)
 
         val metrics = listOf(today, m2a, m2b, m2c)
 
@@ -116,7 +134,7 @@ class ChatAndVitalsPolishUnitTest {
         assertTrue((hrvSeries[hrvSeries.lastIndex - 2].value ?: 0f) > 0f)
 
         val stressSeries = VitalsTrendSeriesBuilder.buildDailySeries(metrics, emptyList(), 7, TrendMetricType.STRESS, now, tz)
-        assertTrue((stressSeries.last().value ?: 0f) in 10f..95f)
+        assertTrue(stressSeries.all { it.value == null })
         assertNull(stressSeries[stressSeries.lastIndex - 1].value)
     }
 }

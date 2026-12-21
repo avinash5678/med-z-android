@@ -79,7 +79,7 @@ enum class TrendMetricType(val label: String, val unit: String) {
     GLUCOSE("Glucose", "mg/dL"),
     SLEEP("Sleep", "hrs"),
     STEPS("Steps", "steps"),
-    STRESS("Stress", "idx")
+    STRESS("Stress", "logs")
 }
 
 data class DailyTrendPoint(
@@ -126,6 +126,10 @@ object VitalsTrendSeriesBuilder {
             timeZone = timeZone
         )
 
+        val stressCounts = symptomsByDay.mapValues { (_, logs) ->
+            logs.count { "Stress/Anxiety" in it.symptoms }
+        }
+        val hasStressHistory = stressCounts.values.sum() >= 3
         return dateKeys.map { (key, shortLbl) ->
             val dayMetrics = metricsByDay[key].orEmpty()
             val value: Float? = when (metricType) {
@@ -152,14 +156,7 @@ object VitalsTrendSeriesBuilder {
                     val stp = dayMetrics.mapNotNull { it.steps }
                     if (stp.isNotEmpty()) stp.max().toFloat() else null
                 }
-                TrendMetricType.STRESS -> {
-                    val hrs = dayMetrics.mapNotNull { it.heartRate }
-                    if (hrs.isNotEmpty()) {
-                        val avgHr = hrs.average().toFloat()
-                        val hrv = ClinicalEvaluator.computeHrvSdnnMs(dayMetrics)
-                        ((avgHr - 50f) * 1.35f - ((hrv ?: 45) - 45) * 0.35f).coerceIn(10f, 95f)
-                    } else null
-                }
+                TrendMetricType.STRESS -> stressCounts[key]?.takeIf { hasStressHistory && it > 0 }?.toFloat()
             }
 
             val summaryParts = mutableListOf<String>()
@@ -228,7 +225,7 @@ fun VitalsTrendChartCard(
             .fillMaxWidth()
             .testTag("vitals_trend_chart_card"),
         containerColor = colors.cardSurface,
-        cornerRadius = 20.dp
+        cornerRadius = MedZRadii.card
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -292,7 +289,7 @@ fun VitalsTrendChartCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (validValues.isNotEmpty()) {
+                if (validValues.size >= 3) {
                     val minFormatted = formatTrendValue(validValues.min(), selectedMetric)
                     val maxFormatted = formatTrendValue(validValues.max(), selectedMetric)
                     ReferenceBoundPill(
@@ -307,7 +304,7 @@ fun VitalsTrendChartCard(
                     )
                 } else {
                     Text(
-                        text = "No ${selectedMetric.label.lowercase()} logs in range",
+                        text = "Need 3+ real logs",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkMuted
                     )
@@ -371,7 +368,7 @@ fun VitalsTrendChartCard(
                             for (g in 0..2) {
                                 val gy = topPad + g * ((baselineY - topPad) / 2f)
                                 drawLine(
-                                    color = colors.divider.copy(alpha = 0.55f),
+                                    color = colors.divider,
                                     start = Offset(padX, gy),
                                     end = Offset(w - padX, gy),
                                     strokeWidth = 1.dp.toPx(),
@@ -381,7 +378,7 @@ fun VitalsTrendChartCard(
 
                             // Dashed symptom timeline axis at bottom
                             drawLine(
-                                color = colors.divider.copy(alpha = 0.9f),
+                                color = colors.divider,
                                 start = Offset(padX, baselineY),
                                 end = Offset(w - padX, baselineY),
                                 strokeWidth = 1.2.dp.toPx(),
@@ -422,14 +419,14 @@ fun VitalsTrendChartCard(
                                         path = fillPath,
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
-                                                colors.accent.copy(alpha = 0.28f),
-                                                colors.accent.copy(alpha = 0.01f)
+                                                colors.signal.copy(alpha = 0.28f),
+                                                colors.signal.copy(alpha = 0.01f)
                                             )
                                         )
                                     )
                                     drawPath(
                                         path = smoothPath,
-                                        color = colors.accent,
+                                        color = colors.signal,
                                         style = Stroke(
                                             width = 2.6.dp.toPx(),
                                             cap = StrokeCap.Round,
@@ -445,7 +442,7 @@ fun VitalsTrendChartCard(
                                         center = pt
                                     )
                                     drawCircle(
-                                        color = colors.accent,
+                                        color = colors.signal,
                                         radius = 3.dp.toPx(),
                                         center = pt
                                     )
@@ -560,7 +557,7 @@ fun VitalsTrendChartCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(colors.iconButtonBg.copy(alpha = 0.9f))
-                            .border(0.75.dp, colors.divider.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                            .border(0.75.dp, colors.divider, RoundedCornerShape(16.dp))
                             .padding(12.dp)
                             .testTag("symptom_chart_popover")
                     ) {

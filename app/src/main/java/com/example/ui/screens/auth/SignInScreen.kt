@@ -1,5 +1,8 @@
 package com.example.ui.screens.auth
 
+import com.example.ui.components.ink
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import android.app.Activity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,8 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -183,23 +184,18 @@ fun SignInScreen(
                 }
 
                 val isLoading = authState is AuthUiState.Loading
-                Button(
+                GlassButton(
                     onClick = { if (activity != null) onSignInClick(activity) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(58.dp)
                         .testTag("google_sign_in_button"),
                     enabled = !isLoading && activity != null,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.tabActiveBg,
-                        contentColor = colors.tabActiveIcon
-                    )
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = colors.tabActiveIcon,
+                            color = Glass.Primary.ink,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))

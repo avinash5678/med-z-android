@@ -15,7 +15,7 @@ class WatchSyncWorker(
 
     override suspend fun doWork(): Result {
         val currentUser = Firebase.auth.currentUser ?: return Result.success()
-        val targetUserId = inputData.getString(KEY_USER_ID) ?: currentUser.uid
+        val targetUserId = inputData.getString(KEY_USER_ID) ?: return Result.success()
         if (currentUser.uid != targetUserId) return Result.success()
 
         val prefs = AppPreferences(applicationContext, targetUserId)
@@ -25,7 +25,7 @@ class WatchSyncWorker(
         val status = healthConnect.getStatus()
         if (!status.canSyncInBackground) return Result.success()
 
-        val repo = FirestoreRepository(applicationContext)
+        val repo = FirestoreRepository(applicationContext, targetUserId)
         val syncManager = WatchSyncManager(
             context = applicationContext,
             userId = targetUserId,

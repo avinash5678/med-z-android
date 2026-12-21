@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import com.example.data.repository.aiErrorMessage
+
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -171,7 +173,7 @@ class RecordsViewModel(
             } catch (e: Exception) {
                 _controls.value = _controls.value.copy(
                     isExtractingLab = false,
-                    actionError = e.localizedMessage ?: "Couldn't extract lab report values."
+                    actionError = e.aiErrorMessage("Couldn't extract lab report values.")
                 )
             }
         }

@@ -33,7 +33,7 @@ data class ScheduledMedication(
     val name: String,
     val dosage: String = "",
     val instructions: String = "",
-    val slots: List<DoseSlot> = listOf(DoseSlot.MORNING),
+    val slots: List<DoseSlot> = emptyList(),
     val createdAtMs: Long = System.currentTimeMillis()
 ) {
     val displayTitle: String
@@ -75,15 +75,14 @@ object MedicationScheduleParser {
 
         // Frequency shorthand cues
         return when {
-            Regex("\\b(qid|four times|4 times|4x|q6h|every 6)\\b").containsMatchIn(combined) ->
-                listOf(DoseSlot.MORNING, DoseSlot.AFTERNOON, DoseSlot.NIGHT)
+            Regex("\\b(qid|four times|4 times|4x|q6h|every 6)\\b").containsMatchIn(combined) -> emptyList()
             Regex("\\b(tid|tds|three times|3 times|3x|thrice|q8h|every 8)\\b").containsMatchIn(combined) ->
                 listOf(DoseSlot.MORNING, DoseSlot.AFTERNOON, DoseSlot.NIGHT)
             Regex("\\b(bid|bd|twice|two times|2 times|2x|q12h|every 12)\\b").containsMatchIn(combined) ->
                 listOf(DoseSlot.MORNING, DoseSlot.NIGHT)
             Regex("\\b(od|qd|once daily|once a day|1x|daily|every day|q24h)\\b").containsMatchIn(combined) ->
                 listOf(DoseSlot.MORNING)
-            else -> listOf(DoseSlot.MORNING)
+            else -> emptyList()
         }
     }
 
@@ -141,7 +140,8 @@ object MedicationScheduleParser {
                                 DoseSlot.fromName(slotsArr.optString(j))?.let { add(it) }
                             }
                         }
-                    }.ifEmpty { listOf(DoseSlot.MORNING) }
+                    }
+                    if (slots.isEmpty()) continue
                     add(
                         ScheduledMedication(
                             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },

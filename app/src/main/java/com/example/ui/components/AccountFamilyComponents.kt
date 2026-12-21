@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,19 +39,15 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,14 +84,7 @@ fun ProfileSwitcherChip(
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(MedZRadii.chip))
-            .background(if (isDependent) colors.accent.copy(alpha = 0.16f) else colors.cardSurface)
-            .border(
-                width = 1.dp,
-                color = if (isDependent) colors.accent else colors.divider,
-                shape = RoundedCornerShape(MedZRadii.chip)
-            )
-            .clickable(onClick = onClick)
+            .glassClick(Glass.Clear, onClick = onClick)
             .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
             .testTag("top_profile_switcher_pill"),
         verticalAlignment = Alignment.CenterVertically
@@ -103,19 +93,20 @@ fun ProfileSwitcherChip(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(if (isDependent) colors.accent else colors.tabActiveBg),
+                .glass(if (isDependent) Glass.Sky else Glass.Primary),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = activeProfile.initials,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (isDependent) Color.White else colors.tabActiveIcon
+                color = colors.inkPrimary
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = activeProfile.pillDisplayName,
+            modifier = Modifier.widthIn(max = 60.dp),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = colors.inkPrimary,
@@ -179,9 +170,7 @@ fun DependentViewingBanner(
             color = colors.accent,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(MedZRadii.chip))
-                .background(colors.cardSurface)
-                .clickable(onClick = onSwitchBackToSelf)
+                .glassClick(Glass.Clear, onClick = onSwitchBackToSelf)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("dependent_banner_switch_self")
         )
@@ -230,7 +219,7 @@ fun QuickActionBottomSheet(
                 icon = Icons.Outlined.DocumentScanner,
                 title = "Scan Rx",
                 subtitle = "Prescription camera OCR & daily schedule",
-                containerColor = colors.bentoMint,
+                variant = Glass.Primary,
                 tint = colors.inkPrimary,
                 testTag = "quick_action_scan_rx",
                 onClick = {
@@ -242,7 +231,7 @@ fun QuickActionBottomSheet(
                 icon = Icons.Outlined.Biotech,
                 title = "Analyze Lab Report",
                 subtitle = "Upload report & extract key biomarkers in Vault",
-                containerColor = colors.bentoSky,
+                variant = Glass.Sky,
                 tint = colors.inkPrimary,
                 testTag = "quick_action_analyze_lab",
                 onClick = {
@@ -254,7 +243,7 @@ fun QuickActionBottomSheet(
                 icon = Icons.Outlined.MonitorHeart,
                 title = "Log Vital / Symptom",
                 subtitle = if (showLogChooser) "Choose what to log below" else "Record blood pressure, HR, sleep, or 10s symptom mood",
-                containerColor = colors.bentoButter,
+                variant = Glass.Butter,
                 tint = colors.inkPrimary,
                 testTag = "quick_action_log_vital_symptom",
                 onClick = { showLogChooser = !showLogChooser }
@@ -264,12 +253,12 @@ fun QuickActionBottomSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
+                    GlassButton(
+                        variant = Glass.Clear,
                         onClick = {
                             onDismiss()
                             onLogSymptom()
                         },
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -279,16 +268,11 @@ fun QuickActionBottomSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Symptom / Mood", fontWeight = FontWeight.Bold)
                     }
-                    Button(
+                    GlassButton(
                         onClick = {
                             onDismiss()
                             onLogVital()
                         },
-                        shape = RoundedCornerShape(MedZRadii.chip),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.tabActiveBg,
-                            contentColor = colors.tabActiveIcon
-                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -304,8 +288,8 @@ fun QuickActionBottomSheet(
                 icon = Icons.Outlined.LocalHospital,
                 title = "Emergency Medical ID",
                 subtitle = "Offline wallet card, ICE call & scannable QR • Saved offline",
-                containerColor = colors.danger.copy(alpha = 0.12f),
-                tint = colors.danger,
+                variant = Glass.Alert,
+                tint = Glass.Alert.ink,
                 testTag = "quick_action_emergency_id",
                 onClick = {
                     onDismiss()
@@ -321,7 +305,7 @@ private fun QuickActionTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    containerColor: Color,
+    variant: Glass,
     tint: Color,
     testTag: String,
     onClick: () -> Unit
@@ -331,7 +315,7 @@ private fun QuickActionTile(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
-        containerColor = containerColor,
+        glassVariant = variant,
         cornerRadius = 20.dp,
         onClick = onClick
     ) {
@@ -361,7 +345,7 @@ private fun QuickActionTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkSecondary
+                    color = colors.inkPrimary
                 )
             }
         }
@@ -419,8 +403,7 @@ fun AccountFamilyMenuSheet(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(MedZRadii.chip))
-                        .background(colors.tabActiveBg)
-                        .clickable {
+                        .glassClick(Glass.Primary) {
                             editingProfile = null
                             showAddMemberDialog = true
                         }
@@ -431,7 +414,7 @@ fun AccountFamilyMenuSheet(
                     Icon(
                         imageVector = Icons.Outlined.Add,
                         contentDescription = "Add family member",
-                        tint = colors.tabActiveIcon,
+                        tint = Glass.Primary.ink,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -439,7 +422,7 @@ fun AccountFamilyMenuSheet(
                         text = "Add Member",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = colors.tabActiveIcon
+                        color = Glass.Primary.ink
                     )
                 }
             }
@@ -470,14 +453,14 @@ fun AccountFamilyMenuSheet(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(if (isSelected) colors.accent else colors.tabActiveBg),
+                                .glass(if (isSelected) Glass.Primary else Glass.Clear),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = profile.initials,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected) Color.White else colors.tabActiveIcon
+                                color = colors.inkPrimary
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -560,7 +543,7 @@ fun AccountFamilyMenuSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("menu_emergency_id_button"),
-                containerColor = colors.danger.copy(alpha = 0.12f),
+                glassVariant = Glass.Alert,
                 cornerRadius = 18.dp,
                 onClick = {
                     onDismiss()
@@ -663,12 +646,12 @@ fun AccountFamilyMenuSheet(
             }
 
             // 5. Open Full Profile & Account Settings
-            OutlinedButton(
+            GlassButton(
+                variant = Glass.Clear,
                 onClick = {
                     onDismiss()
                     onOpenFullSettings()
                 },
-                shape = RoundedCornerShape(MedZRadii.chip),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -706,18 +689,19 @@ fun AccountFamilyMenuSheet(
                 Text("All vitals, medications, lab records, symptom logs, Emergency ID cache, and AI chat history for ${candidate.bannerDisplayName} will be permanently deleted.")
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = {
                         onDeleteMember(candidate.id)
                         deleteCandidate = null
                     },
                     modifier = Modifier.testTag("confirm_delete_family_member")
                 ) {
-                    Text("Delete", color = colors.danger, fontWeight = FontWeight.Bold)
+                    Text("Delete", color = Glass.Alert.ink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) {
+                GlassButton(variant = Glass.Clear, onClick = { deleteCandidate = null }) {
                     Text("Cancel")
                 }
             }
@@ -739,7 +723,8 @@ fun AccountFamilyMenuSheet(
                 )
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = {
                         if (newPinText.length == 4) {
                             onSetAppPin(newPinText)
@@ -750,7 +735,7 @@ fun AccountFamilyMenuSheet(
                 ) { Text("Save PIN", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+                GlassButton(variant = Glass.Clear, onClick = { showPinDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -834,7 +819,8 @@ private fun AddEditFamilyMemberDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            GlassButton(
+                variant = Glass.Clear,
                 onClick = {
                     onSave(
                         name.trim(),
@@ -851,7 +837,7 @@ private fun AddEditFamilyMemberDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            GlassButton(variant = Glass.Clear, onClick = onDismiss) {
                 Text("Cancel")
             }
         }

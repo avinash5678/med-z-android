@@ -1,5 +1,8 @@
 package com.example.ui.screens.profile
 
+import com.example.ui.components.ink
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -35,8 +38,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HealthAndSafety
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Policy
@@ -47,8 +50,6 @@ import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -59,7 +60,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -205,7 +205,7 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.fullDisplayName,
+                                text = state.fullDisplayName.ifBlank { "Complete your profile" },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
@@ -343,7 +343,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("profile_emergency_id_card"),
-                    containerColor = colors.danger.copy(alpha = 0.12f),
+                    glassVariant = Glass.Alert,
                     cornerRadius = MedZRadii.card,
                     onClick = onOpenEmergencyId
                 ) {
@@ -410,7 +410,7 @@ fun ProfileScreen(
                                 color = colors.inkSecondary
                             )
                             MedZSegmentedControl(
-                                options = listOf("Minimal Orange", "Pastel"),
+                                options = MedZVisualTheme.entries.map { it.label },
                                 selectedIndex = if (visualTheme == MedZVisualTheme.MINIMAL_ORANGE) 0 else 1,
                                 onSelect = { idx ->
                                     onSelectVisualTheme(
@@ -502,7 +502,6 @@ fun ProfileScreen(
                     )
                 } else {
                     val dialNumber = emergency.filter { it.isDigit() || it == '+' }.takeIf { it.count(Char::isDigit) >= 7 }
-                    val buttonBg = Color.White
                     MedZCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = colors.bentoButter,
@@ -540,7 +539,7 @@ fun ProfileScreen(
                                     icon = Icons.Outlined.Phone,
                                     contentDescription = "Call emergency contact",
                                     onClick = { onCallEmergency(dialNumber) },
-                                    containerColor = buttonBg,
+                                    variant = Glass.Alert,
                                     size = 40.dp
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -563,7 +562,6 @@ fun ProfileScreen(
                                     }
                                     runCatching { context.startActivity(Intent.createChooser(send, "Share Emergency Info")) }
                                 },
-                                containerColor = buttonBg,
                                 size = 40.dp
                             )
                         }
@@ -954,7 +952,8 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     enabled = newPinText.length == 4,
                     onClick = {
                         appPreferences.setAppPin(newPinText)
@@ -965,7 +964,7 @@ fun ProfileScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+                GlassButton(variant = Glass.Clear, onClick = { showPinDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -1013,17 +1012,18 @@ fun ProfileScreen(
             title = { Text("Sign out of Med Z?") },
             text = { Text("Your health records and vitals remain safely synced to your Google account.") },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = {
                         showSignOutDialog = false
                         viewModel.signOut(onSignOutComplete)
                     }
                 ) {
-                    Text("Sign Out", color = colors.danger, fontWeight = FontWeight.Bold)
+                    Text("Sign Out", color = Glass.Alert.ink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
+                GlassButton(variant = Glass.Clear, onClick = { showSignOutDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -1047,18 +1047,19 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     enabled = deleteConfirmInput.trim().equals("DELETE", ignoreCase = true) && !controls.isDeletingAccount,
                     onClick = {
                         showDeleteAccountDialog = false
                         viewModel.deleteAccountAndAllData(onSignOutComplete)
                     }
                 ) {
-                    Text("Delete Permanently", color = colors.danger, fontWeight = FontWeight.Bold)
+                    Text("Delete Permanently", color = Glass.Alert.ink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                GlassButton(variant = Glass.Clear, onClick = { showDeleteAccountDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -1213,7 +1214,7 @@ private fun EditProfileBottomSheet(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            Button(
+            GlassButton(
                 onClick = {
                     onSave(
                         fullName,
@@ -1226,17 +1227,12 @@ private fun EditProfileBottomSheet(
                     )
                 },
                 enabled = !isSaving,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
                 if (isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.tabActiveIcon, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Glass.Primary.ink, strokeWidth = 2.dp)
                 } else {
                     Text("Save Changes", fontWeight = FontWeight.Bold)
                 }

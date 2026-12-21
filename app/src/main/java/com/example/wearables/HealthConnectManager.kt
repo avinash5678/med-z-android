@@ -266,18 +266,18 @@ class HealthConnectManager(private val context: Context) {
                             )
                         )
                         val countLong = aggResponse[StepsRecord.COUNT_TOTAL]
-                        if (countLong != null && countLong > 0L) {
-                            val clamped = countLong.coerceAtMost(ClinicalReferenceConfig.STEPS_MAX.toLong()).toInt()
+                        if (countLong != null && countLong in 0L..ClinicalReferenceConfig.STEPS_MAX.toLong()) {
+                            val total = countLong.toInt()
                             if (offset == 0) {
-                                todayStepsTotal = clamped
+                                todayStepsTotal = total
                             }
                             val dayStr = day.toString()
-                            val recordedMs = dayEnd.toEpochMilli()
+                            val recordedMs = dayEnd.toEpochMilli() - if (offset == 0) 0L else 1L
                             stepsMetrics.add(
                                 HealthMetric(
                                     userId = userId,
                                     date = dayStr,
-                                    steps = clamped,
+                                    steps = total,
                                     source = MetricSource.HEALTH_CONNECT,
                                     sourceDevice = "Health Connect",
                                     recordedAtMs = recordedMs,

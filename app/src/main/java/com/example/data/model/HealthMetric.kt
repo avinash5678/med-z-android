@@ -10,13 +10,11 @@ object MetricSource {
     const val PULSE_TIMER = "pulse_timer"
     const val HEALTH_CONNECT = "health_connect"
     const val BLE_WATCH = "ble_watch"
-    const val DEMO_STREAM = "demo_stream"
 
     fun displayLabel(source: String?): String = when (source?.lowercase()) {
         HEALTH_CONNECT -> "Health Connect"
         BLE_WATCH -> "BLE Watch"
         PULSE_TIMER -> "Pulse Timer"
-        DEMO_STREAM -> "Demo Stream"
         else -> "Manual"
     }
 
@@ -24,7 +22,6 @@ object MetricSource {
         HEALTH_CONNECT -> "Health Connect"
         BLE_WATCH -> "Watch"
         PULSE_TIMER -> "Pulse Timer"
-        DEMO_STREAM -> "Demo Stream"
         else -> "Manual"
     }
 }
@@ -47,8 +44,14 @@ data class HealthMetric(
     val recordedAtMs: Long? = null, // actual measurement UTC epoch ms
     val externalId: String? = null, // deterministic id for sync deduplication
     @ServerTimestamp val createdAt: Timestamp? = null,
+    val rrIntervalsMs: List<Int> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @get:com.google.firebase.firestore.Exclude
+    val measuredIntervals: List<Int>
+        get() = rrIntervalsMs.takeIf { source == MetricSource.BLE_WATCH && heartRate != null &&
+            it.size <= 255 && it.all { ms -> ms in 1..64000 } }.orEmpty()
+
     val effectiveRecordedAtMs: Long
         get() = recordedAtMs ?: createdAt?.toDate()?.time ?: 0L
 

@@ -1,5 +1,9 @@
 package com.example.ui.screens.health
 
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,23 +18,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -48,13 +51,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.AnimatedVitalNumber
 import com.example.ui.components.CircularProgressRing
-import com.example.ui.components.EcgWaveformCanvas
+import com.example.ui.components.SparklineCanvas
 import com.example.ui.components.RoundIconButton
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
-import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * Interactive 30-second manual Pulse Cadence Timer modeled after Reference 2 (left screen).
@@ -73,7 +76,6 @@ fun EcgRecordingScreen(
     val totalSeconds = 30
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var isRunning by remember { mutableStateOf(false) }
-    var wavePhase by remember { mutableFloatStateOf(0f) }
     var savedConfirmation by remember { mutableStateOf(false) }
 
     val tapTimestamps = remember { mutableStateListOf<Long>() }
@@ -84,11 +86,11 @@ fun EcgRecordingScreen(
         if (rrIntervalsMs.isEmpty()) null
         else {
             val avgRr = rrIntervalsMs.takeLast(8).average()
-            if (avgRr > 0) (60_000.0 / avgRr).roundToInt().coerceIn(35, 220) else null
+            if (avgRr > 0) (60_000.0 / avgRr).roundToInt().takeIf { it in 30..250 } else null
         }
     }
 
-    // 1-second session countdown timer (no fake waveform animation loop)
+    // 1-second session countdown timer
     LaunchedEffect(isRunning) {
         while (isRunning && elapsedSeconds < totalSeconds) {
             delay(1000L)
@@ -113,12 +115,13 @@ fun EcgRecordingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top bar
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -129,9 +132,8 @@ fun EcgRecordingScreen(
                     modifier = Modifier.testTag("ecg_back_button")
                 )
                 Text(
-                    text = "Pulse Timer",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = "ECG Recording",
+                    style = MaterialTheme.typography.titleLarge,
                     color = colors.inkPrimary
                 )
                 RoundIconButton(
@@ -153,6 +155,7 @@ fun EcgRecordingScreen(
             // Mandatory Non-Medical Diagnosis Disclosure Pill
             Row(
                 modifier = Modifier
+                    .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(MedZRadii.chip))
                     .background(colors.cardSurface)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -179,13 +182,13 @@ fun EcgRecordingScreen(
             if (computedBpm != null) {
                 AnimatedVitalNumber(
                     targetValue = computedBpm,
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp, lineHeight = 84.sp),
                     color = colors.inkPrimary
                 )
             } else {
                 Text(
                     text = "—",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp, lineHeight = 68.sp),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 80.sp, lineHeight = 84.sp),
                     color = colors.inkPrimary
                 )
             }
@@ -223,25 +226,19 @@ fun EcgRecordingScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Flat baseline when idle; plots beat cadence strictly when real taps are captured
-            EcgWaveformCanvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp),
-                lineColor = colors.accent,
-                phase = wavePhase,
-                cycles = 2.4f,
-                strokeWidth = 2.4.dp,
-                showCursorDot = computedBpm != null,
-                showBaseline = false,
-                isFlatLine = rrIntervalsMs.isEmpty()
-            )
+            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                if (rrIntervalsMs.size >= 2) {
+                    SparklineCanvas(rrIntervalsMs.map { it.toFloat() }, colors.signal, Modifier.fillMaxSize())
+                } else {
+                    Text("Tap along with your pulse to plot beat intervals.")
+                }
+            }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Circular Orange Progress Timer with Pause/Play
             CircularProgressRing(
-                progress = if (progress == 0f && !isRunning) 0.04f else progress,
+                progress = progress,
                 timeLabel = timeLabel,
                 isRunning = isRunning,
                 onTogglePause = {
@@ -253,7 +250,7 @@ fun EcgRecordingScreen(
                     }
                     isRunning = !isRunning
                 },
-                accentColor = colors.accent,
+                accentColor = colors.signal,
                 modifier = Modifier.testTag("ecg_progress_ring")
             )
 
@@ -271,10 +268,10 @@ fun EcgRecordingScreen(
 
             // Real Pulse Tapper Button + Save Button
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(
+                GlassButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (!isRunning && elapsedSeconds < totalSeconds) {
@@ -289,13 +286,8 @@ fun EcgRecordingScreen(
                             }
                         }
                         tapTimestamps.add(now)
-                        wavePhase = (wavePhase + 0.14f) % 1f
+
                     },
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent
-                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(54.dp)
@@ -315,14 +307,14 @@ fun EcgRecordingScreen(
                 }
 
                 if (computedBpm != null && rrIntervalsMs.size >= 2) {
-                    OutlinedButton(
+                    GlassButton(
+                        variant = Glass.Clear,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             isRunning = false
                             onSaveBpm(computedBpm)
                             savedConfirmation = true
                         },
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         modifier = Modifier
                             .height(54.dp)
                             .testTag("ecg_save_bpm_button")

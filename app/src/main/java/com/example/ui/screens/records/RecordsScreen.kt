@@ -1,5 +1,10 @@
 package com.example.ui.screens.records
 
+import com.example.ui.components.glassClick
+import com.example.ui.components.glass
+import com.example.ui.components.ink
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,11 +16,11 @@ import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,6 +58,7 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -59,21 +66,17 @@ import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -103,13 +106,16 @@ import com.example.data.model.HealthRecord
 import com.example.data.model.Prescription
 import com.example.data.repository.LabReportAnalysisResult
 import com.example.ui.components.AnimatedVitalNumber
-import com.example.ui.components.EcgWaveformCanvas
+import com.example.ui.components.SparklineCanvas
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
+import com.example.ui.components.Icon3D
+import com.example.ui.components.Icon3DName
 import com.example.ui.components.LabTrendsCard
 import com.example.ui.components.MedZCard
 import com.example.ui.components.PillChip
 import com.example.ui.components.PrescriptionFulfillmentSection
+import com.example.ui.components.ResultsCard
 import com.example.ui.components.RoundIconButton
 import com.example.ui.components.SegmentedMetricStrip
 import com.example.ui.components.SkeletonBox
@@ -122,19 +128,20 @@ import com.example.ui.viewmodel.RecordsViewModel
 import com.example.ui.viewmodel.VaultFilterHelper
 import com.example.util.AppPreferences
 import com.example.util.ClinicalEvaluator
+import com.example.util.EmergencyQrHelper
 import com.example.util.IndianPharmacy
 import com.example.util.LabBiomarkerAnalyzer
 import com.example.util.PrescriptionExtrasCodec
 import com.example.util.StoredPrescriptionExtras
 import com.example.util.SymptomJournalParser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private val VaultCardCorner = 20.dp
+private val VaultCardCorner = MedZRadii.card
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,16 +246,17 @@ fun RecordsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .testTag("records_screen_list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Undo Delete Banner
             if (controls.lastDeletedRecord != null) {
                 item(key = "undo_banner", contentType = "banner") {
                     MedZCard(
                         modifier = Modifier.fillMaxWidth(),
-                        containerColor = colors.tabActiveBg,
+                        glassVariant = Glass.Clear,
                         cornerRadius = 18.dp
                     ) {
                         Row(
@@ -261,13 +269,13 @@ fun RecordsScreen(
                             Text(
                                 text = "Deleted \"${controls.lastDeletedRecord?.title}\"",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.tabActiveIcon,
+                                color = colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = { viewModel.undoDeleteRecord() }) {
-                                Text("Undo", color = colors.accent, fontWeight = FontWeight.Bold)
+                            GlassButton(variant = Glass.Clear, onClick = { viewModel.undoDeleteRecord() }) {
+                                Text("Undo", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -331,6 +339,9 @@ fun RecordsScreen(
                         DiagnosticsSnapshotPair(
                             latestHrMetric = latestHrMetric,
                             allMetrics = state.metrics,
+                            reportedStress = remember(appSettings?.symptomLogs) {
+                                SymptomJournalParser.latestStress(appSettings?.symptomLogs.orEmpty())
+                            },
                             onOpenEcg = onNavigateToEcg
                         )
                     }
@@ -347,13 +358,14 @@ fun RecordsScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
-                            TextButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = {
                                     editingAppointment = null
                                     showBookAppointmentSheet = true
                                 }
                             ) {
-                                Text("Schedule", color = colors.accent, fontWeight = FontWeight.Bold)
+                                Text("Schedule", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -420,11 +432,12 @@ fun RecordsScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
-                            TextButton(
+                            GlassButton(
+                                variant = Glass.Clear,
                                 onClick = onNavigateToPrescriptionHistory,
                                 modifier = Modifier.testTag("vault_view_all_rx_button")
                             ) {
-                                Text("Rx Vault", color = colors.accent, fontWeight = FontWeight.Bold)
+                                Text("Rx Vault", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -663,7 +676,7 @@ private fun VaultStickyHeader(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = colors.cardGlass,
+        color = colors.canvasTop.copy(alpha = 0.96f),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
@@ -682,8 +695,7 @@ private fun VaultStickyHeader(
             ) {
                 Text(
                     text = "Vault",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineLarge,
                     color = colors.inkPrimary
                 )
                 Row(
@@ -700,8 +712,7 @@ private fun VaultStickyHeader(
                         icon = Icons.Rounded.Add,
                         contentDescription = "Add health record",
                         onClick = onAddRecordClick,
-                        containerColor = colors.tabActiveBg,
-                        iconTint = colors.tabActiveIcon,
+                        variant = Glass.Primary,
                         modifier = Modifier.testTag("records_add_record_button")
                     )
                     topRightProfileAction()
@@ -714,6 +725,7 @@ private fun VaultStickyHeader(
             )
 
             LazyRow(
+                modifier = Modifier.glass(Glass.Track).padding(3.dp),
                 state = categoryRowState,
                 flingBehavior = snapFling,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -729,7 +741,7 @@ private fun VaultStickyHeader(
             }
         }
     }
-    HorizontalDivider(thickness = 0.75.dp, color = colors.divider.copy(alpha = 0.7f))
+    HorizontalDivider(thickness = 0.75.dp, color = colors.divider)
 }
 
 /**
@@ -749,14 +761,12 @@ private fun VaultSearchBar(
         }
     }
 
-    val searchBg = Color(0xFFE5E5EA)
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(searchBg)
+            .clip(RoundedCornerShape(MedZRadii.chip))
+            .background(colors.cardSurface)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -802,7 +812,6 @@ private fun VaultSearchBar(
                     localQuery = ""
                     onQueryChange("")
                 },
-                containerColor = Color.Transparent,
                 size = 32.dp
             )
         }
@@ -812,11 +821,13 @@ private fun VaultSearchBar(
 @Composable
 private fun DoctorVisitBriefBanner(onClick: () -> Unit) {
     val colors = MedZTheme.colors
+    val interactions = remember { MutableInteractionSource() }
     MedZCard(
+        interactionSource = interactions,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("records_visit_brief_button"),
-        containerColor = colors.tabActiveBg,
+        glassVariant = Glass.Primary,
         cornerRadius = VaultCardCorner,
         border = null,
         onClick = onClick
@@ -832,32 +843,19 @@ private fun DoctorVisitBriefBanner(onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon3D(Icon3DName.DOCTOR_VISIT_BRIEF, Modifier.size(48.dp), interactions = interactions)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Doctor Visit Brief",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = colors.tabActiveIcon
+                        color = Glass.Primary.ink
                     )
                     Text(
                         text = "1-tap summary of vitals, meds, labs & symptoms",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.tabActiveIcon.copy(alpha = 0.78f),
+                        color = colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -866,8 +864,7 @@ private fun DoctorVisitBriefBanner(onClick: () -> Unit) {
             Spacer(modifier = Modifier.width(8.dp))
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(colors.tabActiveIcon.copy(alpha = 0.14f))
+                    .glass(Glass.Clear)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -875,12 +872,12 @@ private fun DoctorVisitBriefBanner(onClick: () -> Unit) {
                     text = "Export",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = colors.tabActiveIcon
+                    color = Glass.Clear.ink
                 )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = colors.tabActiveIcon,
+                    tint = Glass.Clear.ink,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -894,7 +891,6 @@ private fun QuickVaultHubRow(
     onNavigateToDrugLabGuides: () -> Unit,
     onNavigateToScan: () -> Unit
 ) {
-    val colors = MedZTheme.colors
     val rowState = rememberLazyListState()
     val snapFling = rememberSnapFlingBehavior(lazyListState = rowState)
 
@@ -907,7 +903,6 @@ private fun QuickVaultHubRow(
             QuickHubPill(
                 label = "Labs & Doctors",
                 icon = Icons.Outlined.Biotech,
-                containerColor = colors.bentoSky,
                 testTag = "vault_labs_doctors_button",
                 onClick = onNavigateToLabsAndDoctors
             )
@@ -916,7 +911,6 @@ private fun QuickVaultHubRow(
             QuickHubPill(
                 label = "Drug & Lab Guides",
                 icon = Icons.Outlined.Medication,
-                containerColor = colors.bentoButter,
                 testTag = "vault_drug_guides_button",
                 onClick = onNavigateToDrugLabGuides
             )
@@ -925,7 +919,6 @@ private fun QuickVaultHubRow(
             QuickHubPill(
                 label = "Scan Rx",
                 icon = Icons.Outlined.DocumentScanner,
-                containerColor = colors.bentoMint,
                 testTag = "vault_scan_rx_button",
                 onClick = onNavigateToScan
             )
@@ -937,7 +930,6 @@ private fun QuickVaultHubRow(
 private fun QuickHubPill(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    containerColor: Color,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -945,10 +937,7 @@ private fun QuickHubPill(
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(MedZRadii.chip))
-            .background(containerColor)
-            .border(0.75.dp, colors.divider.copy(alpha = 0.5f), RoundedCornerShape(MedZRadii.chip))
-            .clickable(role = Role.Button, onClick = onClick)
+            .glassClick(Glass.Clear, role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 9.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
@@ -1013,8 +1002,8 @@ private fun SavedPrescriptionVaultCard(
                         color = colors.inkSecondary
                     )
                 }
-                TextButton(onClick = onManageClick) {
-                    Text("Manage", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                GlassButton(variant = Glass.Clear, onClick = onManageClick) {
+                    Text("Manage", color = colors.inkPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -1063,14 +1052,14 @@ private fun SwipeableRecordRow(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(VaultCardCorner))
-                    .background(colors.danger)
+                    .glass(Glass.Clear, RoundedCornerShape(VaultCardCorner))
                     .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "Delete record",
-                    tint = Color.White,
+                    tint = colors.danger,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -1087,6 +1076,7 @@ private fun SwipeableRecordRow(
 private fun DiagnosticsSnapshotPair(
     latestHrMetric: HealthMetric?,
     allMetrics: List<HealthMetric>,
+    reportedStress: String,
     onOpenEcg: () -> Unit
 ) {
     val colors = MedZTheme.colors
@@ -1141,7 +1131,7 @@ private fun DiagnosticsSnapshotPair(
                             }
                         }
                     }
-                    if (latestHr != null && latestHrMetric != null) {
+                    if (latestHr != null) {
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(
                                 modifier = Modifier
@@ -1171,7 +1161,7 @@ private fun DiagnosticsSnapshotPair(
                     if (latestHr != null) {
                         AnimatedVitalNumber(
                             targetValue = latestHr,
-                            style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
                             color = colors.inkPrimary
                         )
                     } else {
@@ -1192,29 +1182,22 @@ private fun DiagnosticsSnapshotPair(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                EcgWaveformCanvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    lineColor = colors.inkPrimary,
-                    baselineColor = colors.inkPrimary.copy(alpha = 0.28f),
-                    cycles = 2.6f,
-                    strokeWidth = 1.6.dp,
-                    showBaseline = true,
-                    isFlatLine = latestHr == null
-                )
+                val pulse = remember(allMetrics) {
+                    allMetrics.sortedBy { it.effectiveRecordedAtMs }.mapNotNull { it.heartRate?.toFloat() }
+                }
+                Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
+                    if (pulse.size >= 2) SparklineCanvas(pulse, colors.signal, Modifier.fillMaxSize())
+                    else Text(if (pulse.isEmpty()) "No pulse recording yet — connect BLE watch or log manually" else "Log another reading to see the trend.")
+                }
             }
         }
 
-        val latestRr = ClinicalEvaluator.computeRrIntervalMs(latestHr)
-        val recentRrSegments = remember(allMetrics, latestHr) {
-            if (latestHr == null) {
-                listOf("—" to false, "—" to false, "—" to false, "—" to false)
-            } else {
-                val rrs = allMetrics.mapNotNull { ClinicalEvaluator.computeRrIntervalMs(it.heartRate) }.take(4)
-                rrs.mapIndexed { idx, ms -> "$ms ms" to (idx == 0) }
-            }
+        val intervals = remember(allMetrics) {
+            allMetrics.sortedByDescending { it.effectiveRecordedAtMs }.asSequence()
+                .flatMap { it.measuredIntervals.asReversed() }.take(4).toList()
         }
+        val latestRr = intervals.firstOrNull()
+        val recentRrSegments = intervals.mapIndexed { idx, ms -> "$ms ms" to (idx == 0) }
 
         MedZCard(
             modifier = Modifier.fillMaxWidth(),
@@ -1257,16 +1240,23 @@ private fun DiagnosticsSnapshotPair(
                             }
                         }
                         Text(
-                            text = if (latestRr != null) "R-R interval from latest heart rate" else "Log heart rate in Health to calculate R-R interval",
+                            text = if (latestRr != null) "Latest measured R-R interval" else "Connect a watch that reports R-R intervals",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                SegmentedMetricStrip(segments = recentRrSegments)
+                if (recentRrSegments.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SegmentedMetricStrip(recentRrSegments, inactiveColor = colors.inkPrimary.copy(alpha = 0.16f))
+                }
             }
         }
+        val variability = remember(allMetrics) { ClinicalEvaluator.computeHrvSdnnMs(allMetrics) }
+        ResultsCard(
+            summary = variability?.let { "R-R variability (SDNN) · $it ms" } ?: "Need 3+ BLE logs with R-R intervals.",
+            stress = reportedStress
+        )
     }
 }
 
@@ -1316,7 +1306,6 @@ private fun MintAppointmentCard(
                     icon = Icons.Outlined.Event,
                     contentDescription = "Add to calendar",
                     onClick = onAddToCalendarClick,
-                    containerColor = buttonBg,
                     size = 38.dp
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1324,7 +1313,6 @@ private fun MintAppointmentCard(
                     icon = Icons.Outlined.Edit,
                     contentDescription = "Reschedule appointment",
                     onClick = onEditClick,
-                    containerColor = buttonBg,
                     size = 38.dp
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1332,7 +1320,6 @@ private fun MintAppointmentCard(
                     icon = Icons.Outlined.ChatBubbleOutline,
                     contentDescription = "Ask Med Z",
                     onClick = onChatClick,
-                    containerColor = buttonBg,
                     size = 38.dp
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -1340,7 +1327,6 @@ private fun MintAppointmentCard(
                     icon = Icons.Rounded.Close,
                     contentDescription = "Cancel appointment",
                     onClick = onCancelClick,
-                    containerColor = buttonBg,
                     size = 38.dp
                 )
             }
@@ -1533,9 +1519,9 @@ private fun AddRecordBottomSheet(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = onOpenScanner,
-                    shape = RoundedCornerShape(MedZRadii.chip),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -1544,13 +1530,13 @@ private fun AddRecordBottomSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Scan Rx")
                 }
-                OutlinedButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = {
                         photoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    shape = RoundedCornerShape(MedZRadii.chip),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -1562,9 +1548,10 @@ private fun AddRecordBottomSheet(
             }
 
             if (attachedUri != null) {
-                Button(
+                GlassButton(
+                    variant = Glass.Sky,
                     onClick = {
-                        val uri = attachedUri ?: return@Button
+                        val uri = attachedUri ?: return@GlassButton
                         decodeError = null
                         scope.launch {
                             val bmp = loadScaledBitmap(context, uri)
@@ -1576,18 +1563,13 @@ private fun AddRecordBottomSheet(
                                 selectedCategory = "Lab"
                                 if (extracted.reportTitle.isNotBlank()) title = extracted.reportTitle
                                 if (extracted.labName.isNotBlank()) doctorOrLab = extracted.labName
-                                if (extracted.reportDate.isNotBlank()) date = extracted.reportDate
+                                date = extracted.reportDate
                                 if (extracted.biomarkersSummary.isNotBlank()) keyFindings = extracted.biomarkersSummary
                                 if (extracted.clinicalNotes.isNotBlank()) notes = extracted.clinicalNotes
                             }
                         }
                     },
                     enabled = !isExtractingLab,
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.bentoSky,
-                        contentColor = colors.inkPrimary
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1635,7 +1617,6 @@ private fun AddRecordBottomSheet(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Record Title *") },
-                placeholder = { Text("e.g., HbA1c Panel, Lipid Profile, CBC") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1664,7 +1645,6 @@ private fun AddRecordBottomSheet(
                 value = keyFindings,
                 onValueChange = { keyFindings = it },
                 label = { Text("Key Findings / Biomarkers") },
-                placeholder = { Text("e.g., HbA1c: 5.9 %, Hemoglobin: 13.8 g/dL") },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1678,7 +1658,7 @@ private fun AddRecordBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Button(
+            GlassButton(
                 onClick = {
                     val finalNotes = buildString {
                         if (notes.isNotBlank()) append(notes.trim())
@@ -1687,20 +1667,15 @@ private fun AddRecordBottomSheet(
                             append("Attached document image selected on device.")
                         }
                     }
-                    onSave(title.trim(), selectedCategory, date.trim().ifBlank { today }, doctorOrLab, keyFindings, finalNotes)
+                    onSave(title.trim(), selectedCategory, date.trim(), doctorOrLab, keyFindings, finalNotes)
                 },
-                enabled = title.isNotBlank() && !isSaving,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
+                enabled = title.isNotBlank() && date.isNotBlank() && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
                 if (isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.tabActiveIcon, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Glass.Primary.ink, strokeWidth = 2.dp)
                 } else {
                     Text("Save Record", fontWeight = FontWeight.Bold)
                 }
@@ -1792,7 +1767,6 @@ private fun ScheduleAppointmentBottomSheet(
                 value = doctor,
                 onValueChange = { doctor = it },
                 label = { Text("Doctor / Lab & Test *") },
-                placeholder = { Text("e.g., Dr. Sharma or HbA1c at Apollo") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1801,7 +1775,6 @@ private fun ScheduleAppointmentBottomSheet(
                 value = specialty,
                 onValueChange = { specialty = it },
                 label = { Text("Specialty") },
-                placeholder = { Text("e.g., Primary Care, Cardiology") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1840,7 +1813,7 @@ private fun ScheduleAppointmentBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Button(
+            GlassButton(
                 onClick = {
                     onSave(
                         doctor.trim(),
@@ -1853,17 +1826,12 @@ private fun ScheduleAppointmentBottomSheet(
                     )
                 },
                 enabled = doctor.isNotBlank() && !isSaving,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
                 if (isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colors.tabActiveIcon, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Glass.Primary.ink, strokeWidth = 2.dp)
                 } else {
                     Text(if (existing != null) "Update Appointment" else "Save Appointment", fontWeight = FontWeight.Bold)
                 }
@@ -1880,6 +1848,7 @@ private fun DoctorVisitBriefBottomSheet(
     onDismiss: () -> Unit,
     onShare: () -> Unit
 ) {
+    val context = LocalContext.current
     val colors = MedZTheme.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1922,13 +1891,17 @@ private fun DoctorVisitBriefBottomSheet(
                     modifier = Modifier.testTag("doctor_visit_brief_preview_text")
                 )
             }
-            Button(
+            GlassButton(
+                variant = Glass.Clear,
+                onClick = { EmergencyQrHelper.printVisitBrief(context, briefText) },
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Outlined.Print, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Print Visit Brief")
+            }
+            GlassButton(
                 onClick = onShare,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

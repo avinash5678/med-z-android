@@ -84,7 +84,16 @@ fun MedZAppRoot(
     onToggleVisualTheme: () -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit
 ) {
-    val auth = Firebase.auth
+    var attempt by remember { mutableStateOf(0) }
+    val auth = remember(attempt) { runCatching { Firebase.auth }.getOrNull() }
+    if (auth == null) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            com.example.ui.components.GlassButton(onClick = { attempt++ }) {
+                androidx.compose.material3.Text("Firebase unavailable · Reload")
+            }
+        }
+        return
+    }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     val context = LocalContext.current
     val authRepository = remember(context) { AuthRepository(context) }

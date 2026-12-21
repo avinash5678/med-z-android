@@ -14,7 +14,7 @@ All five primary tabs (**Home**, **Ask Med Z**, **Health**, **Records**, **Profi
 │   users/{uid} • healthMetrics • prescriptions • appointments •       │
 │   records • chatMessages                                             │
 └───────────────────────────────┬──────────────────────────────────────┘
-                                │ (1) One-time SampleDataMigration purge
+                                │ (1) Profile-scoped health data
                                 │ (2) Real-time Snapshot Listeners
                                 ▼
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -37,19 +37,19 @@ All five primary tabs (**Home**, **Ask Med Z**, **Health**, **Records**, **Profi
 
 ## Key Production Safeguards
 
-1. **Zero Prefilled / Fake Data + Automatic Purge Migration**
-   - `SampleDataMigration.purgeLegacySampleDataOnce` automatically removes any previously seeded sample Firestore records (`(Sample Record)`, `St. Jude Diagnostic Laboratories`, `Dr. Robert Vance`, etc.) on existing accounts while preserving all real user records.
-   - HRV and comparative trend insights strictly require **at least 3 real heart-rate readings** (`ClinicalReferenceConfig.MIN_HR_READINGS_FOR_INSIGHTS = 3`).
+1. **Measured data**
+   - New profiles start empty. Existing records are preserved without inferring their origin from patient values.
+   - SDNN requires at least three saved BLE logs containing measured R-R intervals. Phone Health Connect records belong to Self.
    - Empty tiles always display `—` and `No data` / `No data yet`—never `Logged` or `Normal`.
    - `ClinicalAndHardeningUnitTest.sourceCodeGuard_containsNoBannedDemoOrSampleStrings` fails the test suite if demo/placeholder strings reappear in app source.
 
 2. **Centralized Clinical Logic & Plausibility Validation**
    - `ClinicalReferenceConfig` defines AHA/ADA/WHO reference ranges for Heart Rate (age-adjusted), Blood Pressure, Fasting/Post-Meal Glucose, SpO2, Body Temperature, and BMI.
    - `VitalsValidator` rejects impossible or incomplete entries (e.g., systolic ≤ diastolic, out-of-bounds HR/glucose/weight) across both metric (`kg`, `mg/dL`, `°C`) and imperial (`lb`, `mmol/L`, `°F`) unit systems.
-   - `EcgRecordingScreen` clearly discloses **"Manual tap counter • Not a medical diagnosis or real ECG"** and renders a flat baseline until real pulse taps are captured.
+   - `EcgRecordingScreen` clearly discloses **"Manual tap counter • Not a medical diagnosis or real ECG"** and plots only captured tap intervals.
 
 3. **Safety, Privacy & Play Policy Compliance**
-   - **Ask Med Z**: `EmergencyDetector` scans every message for red-flag emergency symptoms and displays an immediate 1-tap `911` dialer banner (`Intent.ACTION_DIAL`). Real vitals/allergies are **never** sent to AI unless the user explicitly opts in.
+   - **Ask Med Z**: `EmergencyDetector` scans every message for red-flag emergency symptoms and displays an immediate 1-tap `112` dialer banner (`Intent.ACTION_DIAL`). Real vitals/allergies are **never** sent to AI unless the user explicitly opts in.
    - **Scan Rx & Medication Management**: AI-parsed prescriptions open in an **editable human-verification form** before saving and run `AllergyConflictChecker` against the user's recorded allergies. Active prescriptions support daily **Taken / Skipped** tracking with computed adherence %.
    - **Security & Account Control**: Optional 4-digit salted SHA-256 PIN lock (`AppLockOverlay`), screenshot protection (`FLAG_SECURE`), portable JSON health export, and double-confirmed **Delete Account & All Data**.
    - **Zero Dangerous Permissions**: Uses Android Photo Picker (`PickVisualMedia`), `Intent.ACTION_DIAL`, `CalendarContract.Events.CONTENT_URI`, and `Intent.ACTION_SEND`.

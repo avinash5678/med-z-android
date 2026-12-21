@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
-import com.example.util.BiomarkerDataPoint
 import com.example.util.BiomarkerSeries
 import com.example.util.BiomarkerStatus
 import kotlin.math.abs
@@ -71,7 +70,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val LabCardCorner = 20.dp
+private val LabCardCorner = MedZRadii.card
 
 @Composable
 fun LabTrendsCard(
@@ -213,14 +212,7 @@ fun LabTrendsCard(
                 Row(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(MedZRadii.chip))
-                        .background(if (isSelected) colors.tabActiveBg else colors.cardSurface)
-                        .border(
-                            width = 0.75.dp,
-                            color = if (isSelected) Color.Transparent else colors.divider,
-                            shape = RoundedCornerShape(MedZRadii.chip)
-                        )
-                        .clickable(role = Role.Tab) {
+                        .glassClick(if (isSelected) Glass.Thumb else Glass.Track, role = Role.Tab) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedBiomarkerId = series.definition.id
                         }
@@ -239,14 +231,14 @@ fun LabTrendsCard(
                         text = series.definition.displayName,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isSelected) colors.tabActiveIcon else colors.inkPrimary,
+                        color = colors.inkPrimary,
                         maxLines = 1
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = series.latestPoint.formattedValue,
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (isSelected) colors.tabActiveIcon.copy(alpha = 0.8f) else colors.inkSecondary,
+                        color = colors.inkPrimary,
                         maxLines = 1
                     )
                 }
@@ -416,7 +408,7 @@ fun LabTrendsCard(
                         if (rowIdx < orderedDesc.lastIndex) {
                             HorizontalDivider(
                                 thickness = 0.75.dp,
-                                color = colors.divider.copy(alpha = 0.75f)
+                                color = colors.divider
                             )
                         }
                     }
@@ -518,7 +510,7 @@ private fun BiomarkerLineChartCanvas(
                     listOf(0.15f, 0.5f, 0.85f).forEach { ratio ->
                         val gy = vertPadPx + usableHeight * ratio
                         drawLine(
-                            color = colors.divider.copy(alpha = 0.7f),
+                            color = colors.divider,
                             start = Offset(0f, gy),
                             end = Offset(size.width, gy),
                             strokeWidth = 1f,
@@ -536,7 +528,7 @@ private fun BiomarkerLineChartCanvas(
                         }
                         drawPath(
                             path = linePath,
-                            color = colors.accent,
+                            color = colors.signal,
                             style = Stroke(
                                 width = 2.6.dp.toPx(),
                                 cap = StrokeCap.Round,

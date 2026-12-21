@@ -108,7 +108,7 @@ class WatchSyncManager(
         }
     }
 
-    suspend fun persistBleHeartRateIfDue(bpm: Int, deviceName: String, timestampMs: Long): Boolean {
+    suspend fun persistBleHeartRateIfDue(bpm: Int, deviceName: String, timestampMs: Long, intervals: List<Int>): Boolean {
         if (!appPreferences.state.value.watchSyncHeartRate) return false
         val shouldPersist = BleHeartRateParser.shouldPersistSample(
             bpm = bpm,
@@ -126,6 +126,7 @@ class WatchSyncManager(
             userId = userId,
             date = utcDate,
             heartRate = bpm,
+            rrIntervalsMs = if (appPreferences.state.value.watchSyncHrv) intervals else emptyList(),
             source = MetricSource.BLE_WATCH,
             sourceDevice = deviceName.take(80),
             recordedAtMs = timestampMs,

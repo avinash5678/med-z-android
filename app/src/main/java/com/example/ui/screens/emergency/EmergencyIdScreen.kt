@@ -1,5 +1,10 @@
 package com.example.ui.screens.emergency
 
+import com.example.ui.components.ink
+import com.example.ui.components.glassClick
+import com.example.ui.components.glass
+import com.example.ui.components.GlassButton
+import com.example.ui.components.Glass
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,7 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,20 +35,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -108,9 +108,10 @@ fun EmergencyIdScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .testTag("emergency_id_screen_list"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Bar
             item {
@@ -152,11 +153,15 @@ fun EmergencyIdScreen(
             }
 
             // Offline Status Indicator Banner
+            if (data.isEmpty) {
+                item { Text("Complete Medical ID to create an offline emergency card.") }
+                return@LazyColumn
+            }
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(MedZRadii.chip))
                         .background(colors.statusGood.copy(alpha = 0.14f))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("emergency_offline_status_badge"),
@@ -170,7 +175,7 @@ fun EmergencyIdScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Saved for offline access • Loads with zero internet",
+                        text = "Available offline",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.inkPrimary
@@ -197,7 +202,7 @@ fun EmergencyIdScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(colors.danger)
+                                .glass(Glass.Alert, RoundedCornerShape(0.dp))
                                 .padding(horizontal = 18.dp, vertical = 16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -215,7 +220,7 @@ fun EmergencyIdScreen(
                                         text = "EMERGENCY MEDICAL ID",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
+                                        color = Glass.Alert.ink
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -223,7 +228,7 @@ fun EmergencyIdScreen(
                                     text = data.fullName.ifBlank { data.relationship },
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = Glass.Alert.ink
                                 )
                                 Text(
                                     text = listOfNotNull(
@@ -231,7 +236,7 @@ fun EmergencyIdScreen(
                                         data.ageOrDob.takeIf { it.isNotBlank() }
                                     ).joinToString(" • "),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.88f)
+                                    color = Glass.Alert.ink
                                 )
                             }
 
@@ -268,21 +273,21 @@ fun EmergencyIdScreen(
                                 value = data.allergies.ifBlank { "Not specified" },
                                 valueColor = if (data.allergies.isNotBlank()) colors.danger else colors.inkMuted
                             )
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                            HorizontalDivider(color = colors.divider)
 
                             EmergencyFieldRow(
                                 label = "CHRONIC CONDITIONS",
                                 value = data.chronicConditions.ifBlank { "None listed" },
                                 valueColor = if (data.chronicConditions.isNotBlank()) colors.inkPrimary else colors.inkMuted
                             )
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                            HorizontalDivider(color = colors.divider)
 
                             EmergencyFieldRow(
                                 label = "CURRENT ACTIVE MEDICATIONS",
                                 value = data.activeMedications.ifBlank { "None listed" },
                                 valueColor = if (data.activeMedications.isNotBlank()) colors.inkPrimary else colors.inkMuted
                             )
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                            HorizontalDivider(color = colors.divider)
 
                             Text(
                                 text = "EMERGENCY CONTACTS (1-TAP CALL)",
@@ -325,9 +330,7 @@ fun EmergencyIdScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .minimumInteractiveComponentSize()
-                                                        .clip(RoundedCornerShape(MedZRadii.chip))
-                                                        .background(colors.danger)
-                                                        .clickable {
+                                                        .glassClick(Glass.Alert) {
                                                             if (!ExternalUrlHelper.dialPhone(context, contact.cleanPhone)) {
                                                                 onCallEmergency(contact.cleanPhone)
                                                             }
@@ -339,7 +342,7 @@ fun EmergencyIdScreen(
                                                     Icon(
                                                         imageVector = Icons.Outlined.Phone,
                                                         contentDescription = "Call ${contact.name}",
-                                                        tint = Color.White,
+                                                        tint = Glass.Alert.ink,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -347,7 +350,7 @@ fun EmergencyIdScreen(
                                                         text = "Call",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color.White
+                                                        color = Glass.Alert.ink
                                                     )
                                                 }
                                             }
@@ -356,7 +359,7 @@ fun EmergencyIdScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                            HorizontalDivider(color = colors.divider)
 
                             // Offline Scannable QR Code Section
                             Column(
@@ -411,7 +414,7 @@ fun EmergencyIdScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
+                        GlassButton(
                             onClick = {
                                 val cardBitmap = EmergencyQrHelper.renderWalletCardBitmap(data, qrBitmap)
                                 EmergencyQrHelper.saveCardToGallery(
@@ -434,11 +437,6 @@ fun EmergencyIdScreen(
                                     ).show()
                                 }
                             },
-                            shape = RoundedCornerShape(MedZRadii.chip),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.tabActiveBg,
-                                contentColor = colors.tabActiveIcon
-                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
@@ -449,7 +447,8 @@ fun EmergencyIdScreen(
                             Text("Save Card Image", fontWeight = FontWeight.Bold)
                         }
 
-                        OutlinedButton(
+                        GlassButton(
+                            variant = Glass.Clear,
                             onClick = {
                                 val cardBitmap = EmergencyQrHelper.renderWalletCardBitmap(data, qrBitmap)
                                 EmergencyQrHelper.printWalletCard(
@@ -458,7 +457,6 @@ fun EmergencyIdScreen(
                                     jobName = "Med Z Emergency ID (${data.fullName.ifBlank { data.relationship }})"
                                 )
                             },
-                            shape = RoundedCornerShape(MedZRadii.chip),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
@@ -470,12 +468,12 @@ fun EmergencyIdScreen(
                         }
                     }
 
-                    OutlinedButton(
+                    GlassButton(
+                        variant = Glass.Clear,
                         onClick = {
                             val cardBitmap = EmergencyQrHelper.renderWalletCardBitmap(data, qrBitmap)
                             EmergencyQrHelper.shareCardImage(context, cardBitmap)
                         },
-                        shape = RoundedCornerShape(MedZRadii.chip),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -608,7 +606,6 @@ private fun EditEmergencyIdBottomSheet(
                 value = ageOrDob,
                 onValueChange = { ageOrDob = it },
                 label = { Text("Age or Date of Birth") },
-                placeholder = { Text("e.g., 34 yrs or 14 Aug 1991") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent),
@@ -638,7 +635,6 @@ private fun EditEmergencyIdBottomSheet(
                 value = allergies,
                 onValueChange = { allergies = it },
                 label = { Text("Known Allergies") },
-                placeholder = { Text("e.g., Penicillin, Sulfa, Peanuts") },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent),
                 modifier = Modifier.fillMaxWidth()
@@ -647,7 +643,6 @@ private fun EditEmergencyIdBottomSheet(
                 value = chronicConditions,
                 onValueChange = { chronicConditions = it },
                 label = { Text("Chronic Conditions") },
-                placeholder = { Text("e.g., Type 2 Diabetes, Asthma") },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent),
                 modifier = Modifier.fillMaxWidth()
@@ -656,7 +651,6 @@ private fun EditEmergencyIdBottomSheet(
                 value = activeMeds,
                 onValueChange = { activeMeds = it },
                 label = { Text("Current Active Medications") },
-                placeholder = { Text("e.g., Metformin 500mg, Inhaler") },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent),
                 modifier = Modifier.fillMaxWidth()
@@ -712,7 +706,7 @@ private fun EditEmergencyIdBottomSheet(
                 )
             }
 
-            Button(
+            GlassButton(
                 onClick = {
                     val contacts = buildList {
                         if (contact1Name.isNotBlank() || contact1Phone.isNotBlank()) {
@@ -734,11 +728,6 @@ private fun EditEmergencyIdBottomSheet(
                         )
                     )
                 },
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

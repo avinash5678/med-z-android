@@ -78,6 +78,12 @@ data class SymptomLogEntry(
 }
 
 object SymptomJournalParser {
+    fun latestStress(entries: List<SymptomLogEntry>): String {
+        val reported = entries.filter { it.symptoms == listOf("Stress/Anxiety") }
+        if (reported.size < 3) return "—"
+        return reported.maxBy { it.timestampMs }.severity.label
+    }
+
 
     fun toJsonString(entries: List<SymptomLogEntry>): String {
         val arr = JSONArray()
@@ -131,7 +137,7 @@ object SymptomJournalParser {
     ): List<SymptomLogEntry> {
         val cutoff = nowMillis - days * 24L * 60L * 60L * 1000L
         return entries
-            .filter { it.timestampMs >= cutoff && it.timestampMs <= nowMillis + 24L * 60L * 60L * 1000L }
+            .filter { it.timestampMs >= cutoff && it.timestampMs <= nowMillis }
             .sortedByDescending { it.timestampMs }
     }
 
@@ -153,7 +159,7 @@ object SymptomJournalParser {
         val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(nowMillis))
         val sb = StringBuilder()
         sb.appendLine("MED Z — DOCTOR VISIT BRIEF ($dateStr)")
-        sb.appendLine("Patient: ${sharedState.fullDisplayName}")
+        if (sharedState.fullDisplayName.isNotBlank()) sb.appendLine("Patient: ${sharedState.fullDisplayName}")
         sharedState.userProfile?.let { p ->
             val demographics = listOfNotNull(
                 p.age?.let { "Age $it" },
@@ -179,16 +185,14 @@ object SymptomJournalParser {
         }
         sharedState.latestStepsMetric?.steps?.let { vitals.add("Steps: $it") }
 
-        sb.appendLine()
-        sb.appendLine("LATEST VITALS")
-        if (vitals.isEmpty()) {
-            sb.appendLine("• No vitals recorded yet")
-        } else {
+        if (vitals.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("LATEST VITALS")
             vitals.forEach { sb.appendLine("• $it") }
         }
 
         val medsLines = mutableListOf<String>()
-        scheduledMeds.forEach { m ->
+        sharedState.activeSchedule(scheduledMeds).forEach { m ->
             val slots = m.slots.joinToString("/") { it.label }
             medsLines.add("${m.displayTitle} ($slots)")
         }

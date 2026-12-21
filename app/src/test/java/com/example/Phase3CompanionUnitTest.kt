@@ -31,6 +31,16 @@ import java.util.TimeZone
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class Phase3CompanionUnitTest {
+    @Test
+    fun stressRequiresThreeExplicitJournalEntries() {
+        val log = SymptomLogEntry(symptoms = listOf("Stress/Anxiety"), severity = SymptomSeverity.MODERATE)
+        assertEquals("—", SymptomJournalParser.latestStress(listOf(log, log.copy(id = "2"), log.copy(symptoms = listOf("Headache")))))
+        val entries = (1..3).map { log.copy(id = it.toString()) }
+        assertEquals("Moderate", SymptomJournalParser.latestStress(entries))
+        val series = VitalsTrendSeriesBuilder.buildDailySeries(emptyList(), entries, 7, TrendMetricType.STRESS)
+        assertEquals(3f, series.last().value)
+    }
+
 
     @Test
     fun symptomJournalParser_roundTripsJsonSortsAndFilters() {

@@ -1,11 +1,13 @@
 package com.example.ui.screens.assistant
 
+import com.example.ui.components.ink
+import com.example.ui.components.Glass
+import com.example.ui.components.GlassButton
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -13,6 +15,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +46,6 @@ import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,7 +53,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,23 +68,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.ErrorRetryCard
-import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.AssistantViewModel
 import com.example.util.AppSettingsState
 import com.example.util.AttachableContextItem
 import com.example.util.ContextCategory
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val SuggestedHealthPrompts = listOf(
     "Explain my latest lab report",
@@ -102,6 +100,7 @@ fun AssistantScreen(
     onCallEmergency: (String) -> Unit,
     onAttachPrescription: () -> Unit = {},
     topRightProfileAction: @Composable () -> Unit = {},
+    showBottomDock: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -114,9 +113,6 @@ fun AssistantScreen(
     var dictateCounter by remember { mutableIntStateOf(0) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showContextPickerSheet by remember { mutableStateOf(false) }
-
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    var composerHeightPx by remember { mutableIntStateOf(0) }
 
     val listState = rememberLazyListState()
     val nearBottomThresholdPx = remember(density) { with(density) { 60.dp.roundToPx() } }
@@ -136,43 +132,28 @@ fun AssistantScreen(
 
     var autoStickToBottom by remember { mutableStateOf(true) }
 
-    // Pause auto-scroll immediately when the user scrolls up; re-enable when returning near bottom
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to isNearBottom }
-            .distinctUntilChanged()
-            .collect { (scrolling, nearBottom) ->
-                if (scrolling && !nearBottom) {
-                    autoStickToBottom = false
-                } else if (nearBottom) {
-                    autoStickToBottom = true
-                }
-            }
-    }
-
-    // Smooth auto-scroll on new messages when user is at bottom
-    LaunchedEffect(state.messages.size, state.isStreaming) {
-        val total = listState.layoutInfo.totalItemsCount
-        if (total > 0 && autoStickToBottom) {
-            listState.animateScrollToItem(total - 1)
+        snapshotFlow { (dragging || listState.isScrollInProgress) to isNearBottom }.collect { (scrolling, nearBottom) ->
+            if (scrolling && !nearBottom) autoStickToBottom = false
+            else if (nearBottom) autoStickToBottom = true
         }
     }
 
-    // Follow streaming text cleanly ONLY when autoStickToBottom is active
-    LaunchedEffect(viewModel, state.isStreaming) {
-        if (state.isStreaming) {
-            viewModel.streamingText.collect { text ->
-                if (autoStickToBottom && text.isNotEmpty()) {
-                    val total = listState.layoutInfo.totalItemsCount
-                    if (total > 0) {
-                        listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
-                    }
-                }
+    // Follow measured content changes, including tall streaming replies and keyboard resizing.
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            Triple(layout.totalItemsCount, layout.viewportEndOffset, layout.visibleItemsInfo.lastOrNull { it.key != "chat_end" }?.size)
+        }.collect { (count, _, _) ->
+            if (count > 1 && autoStickToBottom && !dragging && !listState.isScrollInProgress && listState.canScrollForward) {
+                listState.scrollToItem(count - 1)
             }
         }
     }
 
     val selectedContextItems = state.selectedContextItems
-    val suggestedPrompts = remember(selectedContextItems) {
+    val suggestedPrompts = remember(selectedContextItems, state.dynamicSuggestions) {
         state.dynamicSuggestions.ifEmpty { SuggestedHealthPrompts }
     }
 
@@ -191,141 +172,129 @@ fun AssistantScreen(
         }
     }
 
-    val headerHeightDp = with(density) { headerHeightPx.toDp() }
-    val composerHeightDp = with(density) { composerHeightPx.toDp() }
     val showScrollToBottomButton = (state.messages.isNotEmpty() || state.isStreaming) && !isNearBottom
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.backgroundBrush)
     ) {
-        // 1. Full-bleed LazyColumn gliding cleanly behind translucent top header and floating pill composer
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("assistant_messages_list"),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = (headerHeightDp + 12.dp).coerceAtLeast(88.dp),
-                bottom = (composerHeightDp + 16.dp).coerceAtLeast(180.dp)
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (state.emergencyAlertMessage != null) {
-                item(key = "emergency_banner", contentType = "emergency") {
-                    AssistantEmergencyCard(
-                        message = state.emergencyAlertMessage ?: "",
-                        onCallEmergency = { onCallEmergency("112") },
-                        onDismiss = { viewModel.dismissEmergencyBanner() }
-                    )
-                }
-            }
-
-            if (state.messages.isEmpty() && !state.isStreaming) {
-                item(key = "empty_state", contentType = "empty") {
-                    AssistantEmptyState(
-                        suggestions = suggestedPrompts,
-                        onSelectPrompt = { prompt ->
-                            autoStickToBottom = true
-                            viewModel.sendMessage(prompt)
-                        }
-                    )
-                }
-            } else {
-                items(
-                    items = state.messages,
-                    key = { it.stableId },
-                    contentType = { if (it.isUser) "user" else "model" }
-                ) { msg ->
-                    ImmutableMessageBubble(message = msg)
-                }
-            }
-
-            if (state.isStreaming) {
-                item(key = "streaming_assistant_row", contentType = "streaming") {
-                    StreamingAssistantRow(streamingTextFlow = viewModel.streamingText)
-                }
-            }
-
-            if (state.errorMessage != null) {
-                item(key = "error_retry", contentType = "error") {
-                    ErrorRetryCard(
-                        message = state.errorMessage ?: "Unable to reach Med Z AI.",
-                        onRetry = { viewModel.clearError() }
-                    )
-                }
-            }
-
-            if (voiceStatusNotice != null) {
-                item(key = "voice_notice", contentType = "notice") {
-                    Text(
-                        text = voiceStatusNotice!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-            }
-        }
-
-        // 2. Sticky Frosted-Glass iOS Top Header
         AssistantIosHeader(
             hasMessages = state.messages.isNotEmpty(),
             attachedCount = selectedContextItems.size,
             isStreaming = state.isStreaming,
             onOpenContextPicker = { showContextPickerSheet = true },
             onClearChat = { showClearDialog = true },
-            topRightProfileAction = topRightProfileAction,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .onSizeChanged { headerHeightPx = it.height }
+            topRightProfileAction = topRightProfileAction
         )
 
-        // 3. Sleek Floating Circular "↓" Scroll-to-Bottom Button (GPU-only scale + fade)
-        AnimatedVisibility(
-            visible = showScrollToBottomButton,
-            enter = fadeIn() + scaleIn(initialScale = 0.85f),
-            exit = fadeOut() + scaleOut(targetScale = 0.85f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = composerHeightDp + 12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.cardSurface.copy(alpha = 0.96f),
-                border = BorderStroke(0.75.dp, colors.divider),
-                tonalElevation = 2.dp,
-                shadowElevation = 4.dp,
+        state.emergencyAlertMessage?.let { message ->
+            AssistantEmergencyCard(
+                message = message,
+                onCallEmergency = { onCallEmergency("112") },
+                onDismiss = { viewModel.dismissEmergencyBanner() }
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        autoStickToBottom = true
-                        scope.launch {
-                            val total = listState.layoutInfo.totalItemsCount
-                            if (total > 0) {
-                                listState.animateScrollToItem(total - 1)
+                    .fillMaxSize()
+                    .testTag("assistant_messages_list"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (state.messages.isEmpty() && !state.isStreaming) {
+                    item(key = "empty_state", contentType = "empty") {
+                        AssistantEmptyState(
+                            suggestions = suggestedPrompts,
+                            onSelectPrompt = { prompt ->
+                                autoStickToBottom = true
+                                viewModel.sendMessage(prompt)
+                            }
+                        )
+                    }
+                } else {
+                    items(
+                        items = state.messages,
+                        key = { it.stableId },
+                        contentType = { if (it.isUser) "user" else "model" }
+                    ) { msg ->
+                        ImmutableMessageBubble(message = msg)
+                    }
+                }
+
+                if (state.isStreaming) {
+                    item(key = "streaming_assistant_row", contentType = "streaming") {
+                        StreamingAssistantRow(streamingTextFlow = viewModel.streamingText)
+                    }
+                }
+
+                if (state.errorMessage != null) {
+                    item(key = "error_retry", contentType = "error") {
+                        ErrorRetryCard(
+                            message = state.errorMessage ?: "Unable to reach Med Z AI.",
+                            onRetry = { viewModel.retryReply() }
+                        )
+                    }
+                }
+
+                if (voiceStatusNotice != null) {
+                    item(key = "voice_notice", contentType = "notice") {
+                        Text(
+                            text = voiceStatusNotice!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+                if (state.messages.isNotEmpty() || state.isStreaming) {
+                    item(key = "chat_end") { Spacer(Modifier.height(1.dp)) }
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showScrollToBottomButton,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.cardSurface.copy(alpha = 0.96f),
+                    border = BorderStroke(0.75.dp, colors.divider),
+                    tonalElevation = 2.dp,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            autoStickToBottom = true
+                            scope.launch {
+                                val total = listState.layoutInfo.totalItemsCount
+                                if (total > 0) {
+                                    listState.scrollToItem(total - 1)
+                                }
                             }
                         }
+                        .testTag("assistant_scroll_to_bottom_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = "Scroll to latest message",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    .testTag("assistant_scroll_to_bottom_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = "Scroll to latest message",
-                        tint = colors.inkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
 
-        // 4. Isolated Floating iOS Pill Composer (typing NEVER recomposes LazyColumn!)
         AssistantFloatingComposer(
             isStreaming = state.isStreaming,
             selectedContextItems = selectedContextItems,
@@ -355,9 +324,7 @@ fun AssistantScreen(
                 viewModel.sendMessage(prompt)
             },
             onStopGeneration = { viewModel.stopGeneration() },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { composerHeightPx = it.height }
+            showBottomDock = showBottomDock
         )
     }
 
@@ -377,17 +344,18 @@ fun AssistantScreen(
             title = { Text("Start New Chat?") },
             text = { Text("This clears all saved Ask Med Z messages for this profile.") },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    variant = Glass.Clear,
                     onClick = {
                         showClearDialog = false
                         viewModel.clearChatHistory()
                     }
                 ) {
-                    Text("Clear Chat", color = colors.danger, fontWeight = FontWeight.Bold)
+                    Text("Clear Chat", color = Glass.Alert.ink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                GlassButton(variant = Glass.Clear, onClick = { showClearDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -439,8 +407,8 @@ private fun ContextPickerBottomSheet(
                     )
                 }
                 if (selectedIds.isNotEmpty()) {
-                    TextButton(onClick = onClearAll) {
-                        Text("Clear", color = colors.accent, fontWeight = FontWeight.Bold)
+                    GlassButton(variant = Glass.Clear, onClick = onClearAll) {
+                        Text("Clear", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -535,13 +503,8 @@ private fun ContextPickerBottomSheet(
 
             HorizontalDivider(color = colors.divider)
 
-            Button(
+            GlassButton(
                 onClick = onDismiss,
-                shape = RoundedCornerShape(MedZRadii.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.tabActiveBg,
-                    contentColor = colors.tabActiveIcon
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)

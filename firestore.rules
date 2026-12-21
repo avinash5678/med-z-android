@@ -43,6 +43,8 @@ service cloud.firestore {
     function isValidHealthMetric(data) {
       return data.userId is string && data.userId.size() <= 128 &&
              data.date is string && data.date.size() <= 30 &&
+             (!('rrIntervalsMs' in data) || (data.rrIntervalsMs is list && data.rrIntervalsMs.size() <= 255 &&
+                 (data.rrIntervalsMs.size() == 0 || (data.source == 'ble_watch' && data.heartRate is int)))) &&
              (!('heartRate' in data) || data.heartRate == null || (data.heartRate is int && data.heartRate >= 30 && data.heartRate <= 250)) &&
              (!('bloodPressureSys' in data) || data.bloodPressureSys == null || (data.bloodPressureSys is int && data.bloodPressureSys >= 50 && data.bloodPressureSys <= 300)) &&
              (!('bloodPressureDia' in data) || data.bloodPressureDia == null || (data.bloodPressureDia is int && data.bloodPressureDia >= 30 && data.bloodPressureDia <= 200)) &&
