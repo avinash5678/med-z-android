@@ -830,7 +830,7 @@ internal fun AssistantFloatingComposer(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(bottom = if (isImeVisible || !showBottomDock) 4.dp else 88.dp)
+                .padding(bottom = if (isImeVisible || !showBottomDock) 4.dp else 116.dp)
         ) {
             HorizontalDivider(thickness = 0.75.dp, color = colors.divider)
 

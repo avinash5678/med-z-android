@@ -32,6 +32,28 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class Phase4CompanionUnitTest {
     @Test
+    fun accountCleanupClearsAllDependentStoresAndEmergencyIdsOnlyForThatAccount() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val uid = "delete_${System.nanoTime()}"
+        val manager = FamilyProfileManager(context, uid)
+        val member = manager.addMember("Test", "Parent", null, null, null)
+        val stores = listOf(
+            FamilyProfileManager.prefsKeyForProfileVault(uid, member.id),
+            FamilyProfileManager.prefsKeyForProfileApp(uid, member.id),
+            EmergencyIdCache.prefsName(uid, member.id),
+            EmergencyIdCache.prefsName(uid, FamilyProfile.DEFAULT_SELF_ID)
+        ).map { context.getSharedPreferences(it, 0) }
+        val other = context.getSharedPreferences(EmergencyIdCache.prefsName("other", member.id), 0)
+        (stores + other).forEach { it.edit().putBoolean("exists", true).apply() }
+
+        manager.clearAllFamilyData()
+
+        assertTrue(stores.all { it.all.isEmpty() })
+        assertTrue(other.contains("exists"))
+        assertEquals(1, FamilyProfileManager(context, uid).state.value.profiles.size)
+    }
+
+    @Test
     fun scheduledAdherenceCountsOnlyCurrentSlotsForThisProfile() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val prefs = com.example.util.AppPreferences(context, "schedule_" + System.nanoTime())
@@ -193,6 +215,9 @@ class Phase4CompanionUnitTest {
 
     @Test
     fun emergencyQrHelper_encodesValidScannableBitMatrixOffline() {
+        val svg = EmergencyQrHelper.emergencyCardSvg("Private <ID> & contact")
+        assertFalse(svg.contains("Private"))
+        assertTrue(svg.contains("h1v1h-1z"))
         val matrix = EmergencyQrHelper.encodeQrBitMatrix(
             payload = "EMERGENCY MEDICAL ID\nName: Sunita\nBlood: O+\nICE: +919811112222",
             sizePx = 256
@@ -209,10 +234,24 @@ class Phase4CompanionUnitTest {
     }
 
     @Test
-    fun bottomNavItems_hasCleanFourTabStructureAndEmergencyRoute() {
+    fun nextVisitSkipsElapsedAndInvalidTimesAndOrdersByLocalTime() {
+        val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ENGLISH)
+            .parse("2026-12-23 08:00")!!.time
+        val visit = com.example.data.model.Appointment(date = "2026-12-23", time = "9:00 AM")
+        assertEquals(visit, com.example.ui.screens.home.nextVisit(listOf(
+            visit.copy(time = "07:00"), visit.copy(time = "1:30 PM"), visit.copy(time = "invalid"), visit
+        ), now))
+    }
+
+    @Test
+    fun bottomNavItems_hasFiveTabsAndNinePublicRoutes() {
         assertEquals(
-            listOf("Home", "Track", "Vault", "Ask AI"),
+            listOf("Home", "Health", "Meds", "Watch", "Ask AI"),
             BottomNavItems.map { it.title }
+        )
+        assertEquals(
+            listOf("/", "/health", "/medicines", "/watch", "/ask", "/scan-rx", "/labs", "/vault", "/profile"),
+            Screen.entries.map { it.route }.filter { it.startsWith("/") }
         )
         assertEquals("emergency_id", Screen.EmergencyId.route)
     }

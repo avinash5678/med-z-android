@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.google.firebase.auth.AuthCredential
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +59,7 @@ import com.example.ui.viewmodel.AuthUiState
 @Composable
 fun SignInScreen(
     authState: AuthUiState,
+    onEmailSignIn: suspend (AuthCredential) -> Unit,
     onSignInClick: (Activity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -63,6 +67,7 @@ fun SignInScreen(
     val activity = context as? Activity
     val colors = MedZTheme.colors
     val scrollState = rememberScrollState()
+    val showEmail = remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -71,6 +76,12 @@ fun SignInScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        if (showEmail.value && activity != null) {
+            Surface(Modifier.align(Alignment.Center), shape = MaterialTheme.shapes.extraLarge) {
+                EmailOtpForm(null, { showEmail.value = false }, onEmailSignIn)
+            }
+            return@Box
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -130,7 +141,7 @@ fun SignInScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Log real vitals, scan prescriptions with AI, and keep records synced privately to your Google account.",
+                    text = "Log real vitals, scan prescriptions with AI, and keep records synced privately to your Med Z account.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary
                 )
@@ -226,10 +237,14 @@ fun SignInScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
+                GlassButton(
+                    onClick = { showEmail.value = true },
+                    enabled = !isLoading && activity != null,
+                    variant = Glass.Clear,
+                    modifier = Modifier.fillMaxWidth().testTag("email_sign_in_button")
+                ) { Text("Continue with email", fontWeight = FontWeight.Bold) }
                 Text(
-                    text = "Protected by Google Sign-In & Cloud Firestore",
+                    text = "Protected by Firebase Authentication & Cloud Firestore",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkMuted,
                     textAlign = TextAlign.Center

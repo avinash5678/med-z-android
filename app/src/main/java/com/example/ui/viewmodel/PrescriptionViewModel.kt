@@ -18,7 +18,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 data class PrescriptionScanState(
@@ -39,25 +38,6 @@ class PrescriptionViewModel(
 
     private val _scanState = MutableStateFlow(PrescriptionScanState())
     val scanState: StateFlow<PrescriptionScanState> = _scanState.asStateFlow()
-
-    private val _prescriptions = MutableStateFlow<List<Prescription>>(emptyList())
-    val prescriptions: StateFlow<List<Prescription>> = _prescriptions.asStateFlow()
-
-    init {
-        observePrescriptions()
-    }
-
-    private fun observePrescriptions() {
-        viewModelScope.launch {
-            firestoreRepository.observePrescriptions(userId)
-                .catch {
-                    Log.e(TAG, "Error fetching prescriptions")
-                }
-                .collect { list ->
-                    _prescriptions.value = list
-                }
-        }
-    }
 
     fun analyzeImage(bitmap: Bitmap, notes: String = "") {
         analyzePages(listOf(bitmap), notes)

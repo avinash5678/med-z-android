@@ -210,7 +210,7 @@ fun OnboardingScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Your health data is stored privately under your Google account. Med Z is a wellness tracking tool—not a medical device—and does not replace professional medical advice or emergency services.",
+                    text = "Your health data is stored privately under your Med Z account. Med Z is a wellness tracking tool—not a medical device—and does not replace professional medical advice or emergency services.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )

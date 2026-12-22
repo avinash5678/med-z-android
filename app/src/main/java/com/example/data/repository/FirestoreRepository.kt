@@ -15,6 +15,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -36,7 +37,7 @@ class FirestoreRepository(
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it == accountId }
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
     }
 
     // -------------------------------------------------------------
@@ -536,10 +537,14 @@ class FirestoreRepository(
         val subcollections = listOf("healthMetrics", "prescriptions", "appointments", "records", "chatMessages")
         try {
             for (sub in subcollections) {
-                val snap = userDoc.collection(sub).get().await()
-                for (doc in snap.documents) {
-                    doc.reference.delete().await()
-                }
+                val query = userDoc.collection(sub).limit(400)
+                do {
+                    val docs = query.get(Source.SERVER).await().documents
+                    if (docs.isEmpty()) break
+                    val batch = db.batch()
+                    docs.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                } while (docs.size == 400)
             }
             userDoc.delete().await()
         } catch (e: CancellationException) {

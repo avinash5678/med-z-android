@@ -230,7 +230,7 @@ fun QuickActionBottomSheet(
             QuickActionTile(
                 icon = Icons.Outlined.Biotech,
                 title = "Analyze Lab Report",
-                subtitle = "Upload report & extract key biomarkers in Vault",
+                subtitle = "Upload and review biomarkers in Labs & Doctors",
                 variant = Glass.Sky,
                 tint = colors.inkPrimary,
                 testTag = "quick_action_analyze_lab",

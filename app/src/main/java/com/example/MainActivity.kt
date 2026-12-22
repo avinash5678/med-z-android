@@ -59,7 +59,6 @@ class MainActivity : ComponentActivity() {
                     MedZAppRoot(
                         visualTheme = visualTheme,
                         onSelectVisualTheme = { themePrefs.setVisualTheme(it) },
-                        onToggleVisualTheme = { themePrefs.toggleVisualTheme() },
                         onScreenshotProtectionChanged = { enabled ->
                             if (enabled) {
                                 window.setFlags(
@@ -81,7 +80,6 @@ class MainActivity : ComponentActivity() {
 fun MedZAppRoot(
     visualTheme: MedZVisualTheme,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
-    onToggleVisualTheme: () -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit
 ) {
     var attempt by remember { mutableStateOf(0) }
@@ -113,6 +111,7 @@ fun MedZAppRoot(
     if (currentUser == null) {
         SignInScreen(
             authState = authUiState,
+            onEmailSignIn = authRepository::signInWithEmail,
             onSignInClick = { activity ->
                 authViewModel.signInWithGoogle(activity)
             }
@@ -124,7 +123,6 @@ fun MedZAppRoot(
                 currentUserId = uid,
                 visualTheme = visualTheme,
                 onSelectVisualTheme = onSelectVisualTheme,
-                onToggleVisualTheme = onToggleVisualTheme,
                 onScreenshotProtectionChanged = onScreenshotProtectionChanged,
                 onSignOut = {
                     authViewModel.signOut()

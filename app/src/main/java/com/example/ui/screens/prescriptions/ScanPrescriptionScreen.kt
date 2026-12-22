@@ -1,5 +1,12 @@
 package com.example.ui.screens.prescriptions
 
+import androidx.compose.foundation.lazy.LazyListState
+import com.example.ui.components.RecommendedLabTestsCard
+import androidx.core.content.FileProvider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.PaddingValues
+import java.io.File
+import android.widget.Toast
 import com.example.ui.components.glassClick
 import com.example.ui.components.GlassButton
 import com.example.ui.components.GlassIconButton
@@ -29,7 +36,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -78,7 +84,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MedicationItem
 import com.example.data.model.RecommendedLabTest
-import com.example.ui.components.PrescriptionFulfillmentSection
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.PrescriptionViewModel
@@ -86,7 +91,6 @@ import com.example.util.AllergyConflictChecker
 import com.example.util.AppPreferences
 import com.example.util.AppSettingsState
 import com.example.util.DoseSlot
-import com.example.util.IndianPharmacy
 import com.example.util.MedicationScheduleParser
 import com.example.util.PrescriptionExtrasCodec
 import com.example.util.ScheduledMedication
@@ -146,14 +150,12 @@ fun ScanPrescriptionScreen(
     var selectedPdfLabel by remember { mutableStateOf<String?>(null) }
     var prescriptionTextInput by remember { mutableStateOf("") }
     var showTextInput by remember { mutableStateOf(false) }
+    var showSource by remember(state.analysisResult) { mutableStateOf(false) }
 
-    // Android zero-permission Photo Picker (compliant with Google Play Policy)
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            selectedPdfLabel = null
-            scope.launch {
+    fun analyzePhoto(uri: Uri, temporary: File? = null) {
+        selectedPdfLabel = null
+        scope.launch {
+            try {
                 val bitmap = loadScaledPrescriptionBitmap(context.contentResolver, uri)
                 if (bitmap != null) {
                     selectedBitmap = bitmap
@@ -161,9 +163,22 @@ fun ScanPrescriptionScreen(
                     viewModel.analyzeImage(bitmap)
                 } else {
                     showTextInput = true
+                    Toast.makeText(context, "Could not read photo", Toast.LENGTH_SHORT).show()
                 }
+            } finally {
+                temporary?.delete()
             }
         }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (it != null) analyzePhoto(it)
+    }
+    var capture by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val file = capture?.let { File(it) } ?: return@rememberLauncherForActivityResult
+        capture = null
+        if (saved) analyzePhoto(Uri.fromFile(file), file) else file.delete()
     }
 
     // Zero-permission SAF PDF picker rendered locally to Bitmaps via PdfRenderer
@@ -188,30 +203,33 @@ fun ScanPrescriptionScreen(
     }
 
     LazyColumn(
+        state = remember(state.analysisResult, state.savedPrescriptionId) { LazyListState() },
         modifier = modifier
             .fillMaxSize()
             .background(colors.backgroundBrush)
-            .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 116.dp)
     ) {
         item {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Prescription Scanner",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.inkPrimary
-            )
-            Text(
-                text = "Scan a prescription photo or PDF to extract medicines and advised lab tests — review every item before saving.",
+            if (state.savedPrescription == null) Text(
+                text = "Scan a prescription photo or PDF to extract medicines and advised lab tests. Review every item before saving.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary
             )
         }
 
         // Upload Area Card (Image + PDF options)
-        if (state.savedPrescription == null) {
+        if (state.savedPrescription == null && state.analysisResult != null) {
+            item {
+                GlassButton(variant = Glass.Clear, onClick = { showSource = !showSource }) {
+                    Text(if (showSource) "Hide source" else "View or replace source")
+                }
+            }
+        }
+        if (state.savedPrescription == null && (state.analysisResult == null || showSource)) {
             item {
                 Card(
                     modifier = Modifier
@@ -279,6 +297,22 @@ fun ScanPrescriptionScreen(
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
+                        GlassButton(
+                            onClick = {
+                                try {
+                                    val directory = File(context.cacheDir, "prescriptions").apply { mkdirs() }
+                                    val file = File.createTempFile("rx-", ".jpg", directory)
+                                    capture = file.path
+                                    camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+                                } catch (e: Exception) {
+                                    capture?.let { File(it).delete() }
+                                    capture = null
+                                    Toast.makeText(context, "Camera unavailable. Choose a photo instead.", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            enabled = !state.isAnalyzing,
+                            modifier = Modifier.fillMaxWidth().testTag("capture_prescription")
+                        ) { Text("Take Photo") }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -325,7 +359,8 @@ fun ScanPrescriptionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Or analyze via text / clinical note",
+                        text = "Or analyze a text note",
+                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary
                     )
@@ -461,12 +496,6 @@ fun ScanPrescriptionScreen(
         val savedRx = state.savedPrescription
         if (savedRx != null) {
             item {
-                val resolvedMeds = remember(savedRx, appSettings.prescriptionExtrasCache) {
-                    PrescriptionExtrasCodec.resolveMedications(
-                        savedRx,
-                        appSettings.prescriptionExtrasCache[savedRx.id]
-                    )
-                }
                 val resolvedLabs = remember(savedRx, appSettings.prescriptionExtrasCache) {
                     PrescriptionExtrasCodec.resolveRecommendedLabTests(
                         savedRx,
@@ -519,28 +548,22 @@ fun ScanPrescriptionScreen(
 
                         HorizontalDivider(color = colors.divider)
 
-                        PrescriptionFulfillmentSection(
-                            medications = resolvedMeds,
-                            recommendedLabTests = resolvedLabs,
-                            preferredPharmacy = appSettings.preferredPharmacy,
-                            onSelectPharmacy = { pharmacy: IndianPharmacy ->
-                                appPreferences?.setPreferredPharmacy(pharmacy)
-                            },
-                            onBookLabTests = onBookLabTests
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             GlassButton(
                                 onClick = onSavedSuccessfully,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("confirmed_open_rx_vault_button")
                             ) {
-                                Text("Open Rx Vault", fontWeight = FontWeight.Bold)
+                                Text("Order / Manage Medicines", fontWeight = FontWeight.Bold)
+                            }
+                            if (resolvedLabs.isNotEmpty()) {
+                                RecommendedLabTestsCard(
+                                    labTests = resolvedLabs,
+                                    onBookTest = { onBookLabTests(listOf(it)) },
+                                    onBookAllTests = onBookLabTests
+                                )
                             }
                             GlassButton(
                                 variant = Glass.Clear,
@@ -552,7 +575,7 @@ fun ScanPrescriptionScreen(
                                     viewModel.resetScan()
                                 },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("scan_another_rx_button")
                             ) {
@@ -1146,9 +1169,6 @@ fun ScanPrescriptionScreen(
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(40.dp))
-        }
     }
 }
 

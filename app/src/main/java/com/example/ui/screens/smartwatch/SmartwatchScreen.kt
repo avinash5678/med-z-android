@@ -1,5 +1,7 @@
 package com.example.ui.screens.smartwatch
 
+import com.example.ui.navigation.TabBottomPadding
+import androidx.compose.foundation.lazy.LazyListState
 import com.example.ui.components.glassClick
 import com.example.ui.components.ink
 import com.example.ui.components.GlassButton
@@ -10,7 +12,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -84,7 +83,6 @@ import com.example.ui.components.SourceBadge
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.SmartwatchViewModel
-import com.example.util.ClinicalEvaluator
 import com.example.wearables.BleConnectionStatus
 import com.example.wearables.BleHeartRateManager
 import com.example.wearables.HealthConnectAvailability
@@ -94,7 +92,7 @@ import kotlinx.coroutines.launch
 fun SmartwatchScreen(
     viewModel: SmartwatchViewModel,
     sharedHealthState: SharedHealthState,
-    onBack: () -> Unit,
+    topRightProfileAction: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
@@ -106,7 +104,7 @@ fun SmartwatchScreen(
     val bleState by remember(viewModel) {
         derivedStateOf { ble.copy(liveBpm = null, liveTimestampMs = 0L) }
     }
-    val list = rememberLazyListState()
+    val list = remember { LazyListState() }
     val scope = rememberCoroutineScope()
     val settings by viewModel.appPreferences.state.collectAsState()
 
@@ -156,7 +154,7 @@ fun SmartwatchScreen(
     val latestHrMetric = sharedHealthState.latestHeartRateMetric
     val steps = if (hcStatus.hasStepsPermission && settings.watchSyncSteps) todaySteps(sharedHealthState.metrics) else null
     val lastSyncLabel = remember(settings.watchLastSyncMs) {
-        if (settings.watchLastSyncMs > 0L) ClinicalEvaluator.relativeTimeLabel(settings.watchLastSyncMs) else "Never synced"
+        if (settings.watchLastSyncMs > 0L) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(settings.watchLastSyncMs)) else "Never synced"
     }
 
     Column(
@@ -165,18 +163,13 @@ fun SmartwatchScreen(
             .background(colors.backgroundBrush)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().background(colors.canvasTop.copy(alpha = .97f)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Go back",
-                onClick = onBack,
-                modifier = Modifier.testTag("smartwatch_back_button")
-            )
+            topRightProfileAction()
             Text(
-                text = "Wearables",
+                text = "Smartwatch",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary
@@ -211,7 +204,7 @@ fun SmartwatchScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .testTag("smartwatch_screen_list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 116.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = TabBottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
@@ -1002,7 +995,7 @@ fun SmartwatchScreen(
             title = { Text("Connect Health Connect") },
             text = {
                 Text(
-                    "Med Z requests read-only access to Heart Rate and aggregated Steps so your watch vitals stay current on Home, Health, and Records. Optional Background Sync keeps data updated when the app is closed. Data stays inside your private account and is never sold or shared."
+                    "Med Z requests read-only access to Heart Rate and aggregated Steps so your watch vitals stay current on Home and Health. Optional Background Sync keeps data updated when the app is closed. Data stays inside your private account and is never sold or shared."
                 )
             },
             confirmButton = {

@@ -3,4 +3,5 @@
     <cache-path
         name="emergency_cards"
         path="emergency_cards/" />
+    <cache-path name="prescriptions" path="prescriptions/" />
 </paths>

@@ -21,6 +21,7 @@ import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
 
 enum class Icon3DName(val orange: Int, val pastel: Int) {
+    WATCH(R.drawable.medz_watch, R.drawable.medz_watch),
     SCAN_RX(R.drawable.medz_scan_rx, R.drawable.medz_scan_rx_pastel),
     TRACK_HEALTH(R.drawable.medz_track_health, R.drawable.medz_track_health_pastel),
     MEDICINES(R.drawable.medz_medicines, R.drawable.medz_medicines_pastel),

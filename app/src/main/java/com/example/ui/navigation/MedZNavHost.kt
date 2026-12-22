@@ -1,5 +1,24 @@
 package com.example.ui.navigation
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.example.ui.theme.MedZTheme
+import com.example.ui.components.RoundIconButton
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -63,7 +82,7 @@ import com.example.ui.screens.health.EcgRecordingScreen
 import com.example.ui.screens.health.HealthTrackerScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.onboarding.OnboardingScreen
-import com.example.ui.screens.prescriptions.PrescriptionHistoryScreen
+import com.example.ui.screens.prescriptions.MedicinesScreen
 import com.example.ui.screens.prescriptions.ScanPrescriptionScreen
 import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.records.RecordsScreen
@@ -86,13 +105,15 @@ import com.example.util.FamilyProfile
 import com.example.util.FamilyProfileManager
 import com.example.wearables.BleConnectionStatus
 
+private val DockHeight = 84.dp
+internal val TabBottomPadding = 116.dp - DockHeight
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedZNavHost(
     currentUserId: String,
     visualTheme: MedZVisualTheme,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
-    onToggleVisualTheme: () -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -104,7 +125,7 @@ fun MedZNavHost(
     val familyState by familyProfileManager.state.collectAsState()
     androidx.compose.runtime.key(currentUserId, familyState.activeProfile.id) {
         ProfileNavHost(familyProfileManager, familyState, currentUserId, visualTheme,
-            onSelectVisualTheme, onToggleVisualTheme, onScreenshotProtectionChanged, onSignOut, modifier)
+            onSelectVisualTheme, onScreenshotProtectionChanged, onSignOut, modifier)
     }
 }
 
@@ -116,7 +137,6 @@ private fun ProfileNavHost(
     currentUserId: String,
     visualTheme: MedZVisualTheme,
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
-    onToggleVisualTheme: () -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -187,9 +207,11 @@ private fun ProfileNavHost(
     val recordsViewModel = remember(activeScopeKey) {
         RecordsViewModel(currentUserId, activeDataRepository, healthStore)
     }
-    val discoveryViewModel = remember(activeScopeKey) { DiscoveryViewModel(discoveryRepository, aiRepository) }
     val profileViewModel = remember(activeScopeKey) {
-        ProfileViewModel(currentUserId, activeDataRepository, authRepository, healthStore, activeAppPreferences)
+        ProfileViewModel(
+            currentUserId, activeDataRepository, authRepository, healthStore,
+            accountPreferences, familyProfileManager
+        )
     }
     val smartwatchViewModel = remember(activeScopeKey) {
         SmartwatchViewModel(context, currentUserId, activeDataRepository, activeAppPreferences)
@@ -198,7 +220,7 @@ private fun ProfileNavHost(
         onDispose {
             smartwatchViewModel.close()
             listOf(homeViewModel, assistantViewModel, healthViewModel, prescriptionViewModel,
-                recordsViewModel, discoveryViewModel, profileViewModel).forEach { it.viewModelScope.cancel() }
+                recordsViewModel, profileViewModel).forEach { it.viewModelScope.cancel() }
         }
     }
     LaunchedEffect(activeScopeKey) {
@@ -297,11 +319,51 @@ private fun ProfileNavHost(
         if (currentRoute != route) {
             navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+                    saveState = showBottomBar
                 }
                 launchSingleTop = true
                 restoreState = true
             }
+        }
+    }
+
+    val profileChip: @Composable () -> Unit = {
+        ProfileSwitcherChip(activeProfile, onClick = { showProfileMenuSheet = true })
+    }
+
+    fun NavGraphBuilder.subPage(screen: Screen, content: @Composable (NavBackStackEntry) -> Unit) {
+        composable(screen.route) { entry ->
+            Column(Modifier.fillMaxSize()) {
+                PageHeader(screen.title, profileChip) { navController.popBackStack() }
+                content(entry)
+            }
+        }
+    }
+
+    fun openScanner() {
+        if (prescriptionViewModel.scanState.value.savedPrescription != null) prescriptionViewModel.resetScan()
+        navController.navigate(Screen.ScanPrescription.route)
+    }
+
+    fun bookTests(tests: List<String>) {
+        navController.navigate(Screen.Labs.route)
+        navController.currentBackStackEntry?.savedStateHandle?.set("tests", ArrayList(tests))
+    }
+
+    fun askAbout(query: String) {
+        assistantViewModel.sendMessage(query)
+        navigateTopLevel(Screen.Assistant.route)
+    }
+
+    // Only route names cross the intent boundary. Clinical context stays in the profile's back stack.
+    val activity = LocalActivity.current
+    LaunchedEffect(navController, currentRoute != null) {
+        if (currentRoute == null) return@LaunchedEffect
+        val uri = activity?.intent?.data ?: return@LaunchedEffect
+        if (uri.scheme == "medz" && uri.host == "app") {
+            activity.intent.data = null
+            Screen.entries.firstOrNull { it.route.startsWith("/") && it.route == uri.path && it != Screen.Home }
+                ?.let { navController.navigate(it.route) }
         }
     }
 
@@ -321,6 +383,7 @@ private fun ProfileNavHost(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .then(if (familyState.isViewingDependent) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
             ) {
                 if (useSideRail) {
                     MedZNavigationRail(
@@ -339,62 +402,49 @@ private fun ProfileNavHost(
                     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                     val dockVisible = showBottomBar && !useSideRail && !isImeVisible
                     val backdrop = rememberGlassBackdrop(dockVisible)
+                    // Reserve the dock outside the scroll viewport so text and taps never pass through it.
+                    val dockInset = if (dockVisible && currentRoute != Screen.Assistant.route) {
+                        Modifier.navigationBarsPadding().padding(bottom = DockHeight)
+                    } else Modifier
                     NavHost(
                         navController = navController,
                         startDestination = Screen.Home.route,
-                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize().recordBackdrop(backdrop)
+                        enterTransition = { fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 40 } },
+                        exitTransition = { fadeOut(tween(100)) },
+                        modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxSize()
+                            .background(MedZTheme.colors.backgroundBrush).recordBackdrop(backdrop).then(dockInset)
                     ) {
                         composable(Screen.Home.route) {
                             HomeScreen(
                                 state = sharedHealthState,
-                                onToggleTheme = onToggleVisualTheme,
+                                onQuickAction = { showQuickActionSheet = true },
                                 onRetry = { homeViewModel.refresh() },
                                 onCallEmergency = ::dialPhoneNumber,
-                                onNavigateToAssistant = { navigateTopLevel(Screen.Assistant.route) },
-                                onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) },
+                                onNavigateToScan = ::openScanner,
                                 onNavigateToHealth = { navigateTopLevel(Screen.Health.route) },
                                 onNavigateToEcg = { navController.navigate(Screen.EcgRecording.route) },
-                                onNavigateToMedicines = {
-                                    discoveryViewModel.setTab(DiscoveryTab.MEDICINES)
-                                    navController.navigate(Screen.MedicineDiscovery.route)
-                                },
-                                onNavigateToLabTests = {
-                                    discoveryViewModel.setTab(DiscoveryTab.LABS)
-                                    navController.navigate(Screen.LabTestDiscovery.route)
-                                },
-                                onNavigateToRecords = { navigateTopLevel(Screen.Records.route) },
+                                onNavigateToMedicines = { navigateTopLevel(Screen.Medicines.route) },
+                                onNavigateToLabTests = { navController.navigate(Screen.Labs.route) },
+                                onNavigateToRecords = { navController.navigate(Screen.Records.route) },
                                 onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
-                                onNavigateToPrescriptionHistory = { navController.navigate(Screen.PrescriptionHistory.route) },
                                 watchStatusSummary = watchStatusSummary,
-                                onNavigateToSmartwatch = { navController.navigate(Screen.Smartwatch.route) },
+                                onNavigateToSmartwatch = { navigateTopLevel(Screen.Smartwatch.route) },
                                 appPreferences = activeAppPreferences,
                                 liveWatchBpmFlow = smartwatchViewModel.liveHeartRateStream,
-                                topRightProfileAction = {
-                                    ProfileSwitcherChip(
-                                        activeProfile = activeProfile,
-                                        onClick = { showProfileMenuSheet = true }
-                                    )
-                                }
+                                topRightProfileAction = profileChip
                             )
                         }
 
                         composable(Screen.Assistant.route) {
-                            key(activeScopeKey) {
-                                AssistantScreen(
-                                    viewModel = assistantViewModel,
-                                    showBottomDock = !useSideRail,
-                                    settings = settings,
-                                    onToggleShareContext = { activeAppPreferences.setAiShareHealthContext(it) },
-                                    onCallEmergency = ::dialPhoneNumber,
-                                    onAttachPrescription = { navController.navigate(Screen.ScanPrescription.route) },
-                                    topRightProfileAction = {
-                                        ProfileSwitcherChip(
-                                            activeProfile = activeProfile,
-                                            onClick = { showProfileMenuSheet = true }
-                                        )
-                                    }
-                                )
-                            }
+                            AssistantScreen(
+                                viewModel = assistantViewModel,
+                                showBottomDock = !useSideRail,
+                                settings = settings,
+                                onToggleShareContext = activeAppPreferences::setAiShareHealthContext,
+                                onCallEmergency = ::dialPhoneNumber,
+                                onAttachPrescription = ::openScanner,
+                                topRightProfileAction = profileChip
+                            )
                         }
 
                         composable(Screen.Health.route) {
@@ -402,7 +452,7 @@ private fun ProfileNavHost(
                                 viewModel = healthViewModel,
                                 settings = settings,
                                 onOpenEcgRecording = { navController.navigate(Screen.EcgRecording.route) },
-                                onOpenSmartwatch = { navController.navigate(Screen.Smartwatch.route) },
+                                onOpenSmartwatch = { navigateTopLevel(Screen.Smartwatch.route) },
                                 overrideState = sharedHealthState,
                                 liveWatchBpmFlow = smartwatchViewModel.liveHeartRateStream,
                                 appPreferences = activeAppPreferences,
@@ -410,51 +460,99 @@ private fun ProfileNavHost(
                                 openLogSymptomSignal = openLogSymptomSignal,
                                 onLogVitalsSignalConsumed = { openLogVitalsSignal = 0 },
                                 onLogSymptomSignalConsumed = { openLogSymptomSignal = 0 },
-                                topRightProfileAction = {
-                                    ProfileSwitcherChip(
-                                        activeProfile = activeProfile,
-                                        onClick = { showProfileMenuSheet = true }
-                                    )
-                                }
+                                topRightProfileAction = profileChip,
+                                watchConnected = connectedWatch != null || watchUiState.healthConnectStatus.hasAnyForegroundReadPermission
                             )
                         }
 
-                        composable(Screen.Records.route) {
-                            RecordsScreen(
-                                viewModel = recordsViewModel,
-                                onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) },
-                                onNavigateToAssistant = { navigateTopLevel(Screen.Assistant.route) },
-                                onNavigateToEcg = { navController.navigate(Screen.EcgRecording.route) },
-                                onNavigateToLabsAndDoctors = {
-                                    discoveryViewModel.clearBookingLabTests()
-                                    discoveryViewModel.setTab(DiscoveryTab.LABS)
-                                    navController.navigate(Screen.LabTestDiscovery.route)
-                                },
-                                onNavigateToDrugLabGuides = {
-                                    discoveryViewModel.setTab(DiscoveryTab.MEDICINES)
-                                    navController.navigate(Screen.MedicineDiscovery.route)
-                                },
-                                onNavigateToPrescriptionHistory = {
-                                    navController.navigate(Screen.PrescriptionHistory.route)
-                                },
-                                onBookLabTests = { tests ->
-                                    discoveryViewModel.openLabsForTests(tests)
-                                    navController.navigate(Screen.LabTestDiscovery.route)
+                        composable(Screen.Smartwatch.route) {
+                            SmartwatchScreen(
+                                viewModel = smartwatchViewModel,
+                                sharedHealthState = sharedHealthState,
+                                topRightProfileAction = profileChip
+                            )
+                        }
+
+                        composable(Screen.Medicines.route) {
+                            var guide by remember { mutableStateOf(false) }
+                            BackHandler(guide) { guide = false }
+                            Column {
+                                PageHeader(if (guide) "Drug Reference Guide" else "Medicines & Order", profileChip,
+                                    if (guide) ({ guide = false }) else null)
+                                if (guide) {
+                                    DiscoveryScreen(
+                                        viewModel = viewModel {
+                                            DiscoveryViewModel(discoveryRepository, aiRepository).apply {
+                                                setTab(DiscoveryTab.MEDICINES)
+                                            }
+                                        },
+                                        onAskAboutItem = ::askAbout
+                                    )
+                                } else {
+                                    MedicinesScreen(
+                                        state = sharedHealthState,
+                                        viewModel = prescriptionViewModel,
+                                        appPreferences = activeAppPreferences,
+                                        userAllergies = sharedHealthState.userProfile?.allergies,
+                                        onNavigateToScan = ::openScanner,
+                                        onOpenGuide = { guide = true },
+                                        onBookLabTests = ::bookTests
+                                    )
+                                }
+                            }
+                        }
+
+                        subPage(Screen.ScanPrescription) {
+                            ScanPrescriptionScreen(
+                                viewModel = prescriptionViewModel,
+                                userAllergies = sharedHealthState.userProfile?.allergies,
+                                appPreferences = activeAppPreferences,
+                                onSavedSuccessfully = { navigateTopLevel(Screen.Medicines.route) },
+                                onBookLabTests = ::bookTests
+                            )
+                        }
+
+                        subPage(Screen.Labs) { entry ->
+                            val handle = entry.savedStateHandle
+                            val discovery = viewModel<DiscoveryViewModel> {
+                                DiscoveryViewModel(discoveryRepository, aiRepository).apply {
+                                    openLabsForTests(handle.get<ArrayList<String>>("tests").orEmpty())
+                                }
+                            }
+                            DiscoveryScreen(
+                                viewModel = discovery,
+                                recordsViewModel = recordsViewModel,
+                                appPreferences = activeAppPreferences,
+                                onClearBookingTests = {
+                                    handle.remove<ArrayList<String>>("tests")
+                                    discovery.clearBookingLabTests()
                                 },
                                 openAddRecordSignal = openAddRecordSignal,
                                 onAddRecordSignalConsumed = { openAddRecordSignal = 0 },
-                                topRightProfileAction = {
-                                    ProfileSwitcherChip(
-                                        activeProfile = activeProfile,
-                                        onClick = { showProfileMenuSheet = true }
-                                    )
+                                onBookCareAppointment = { name, spec, clinic ->
+                                    recordsViewModel.requestAppointmentPrefill(name, spec, clinic)
+                                    navController.navigate(Screen.Records.route)
                                 },
+                                onOpenAppointments = {
+                                    recordsViewModel.setCategoryFilter("All")
+                                    recordsViewModel.setSearchQuery("")
+                                    navController.navigate(Screen.Records.route)
+                                },
+                                onAskAboutItem = ::askAbout
+                            )
+                        }
+
+                        subPage(Screen.Records) {
+                            RecordsScreen(
+                                viewModel = recordsViewModel,
+                                onNavigateToScan = ::openScanner,
+                                onNavigateToAssistant = { navigateTopLevel(Screen.Assistant.route) },
+                                onNavigateToPrescriptionHistory = { navigateTopLevel(Screen.Medicines.route) },
                                 appPreferences = activeAppPreferences
                             )
                         }
 
-                        composable(Screen.Profile.route) {
-                            BackHandler { navController.popBackStack() }
+                        subPage(Screen.Profile) {
                             ProfileScreen(
                                 viewModel = profileViewModel,
                                 appPreferences = activeAppPreferences,
@@ -465,14 +563,12 @@ private fun ProfileNavHost(
                                     onScreenshotProtectionChanged(enabled)
                                 },
                                 onCallEmergency = ::dialPhoneNumber,
-                                onOpenEcgRecording = { navController.navigate(Screen.EcgRecording.route) },
-                                onOpenSmartwatch = { navController.navigate(Screen.Smartwatch.route) },
+                                onOpenFamily = { showProfileMenuSheet = true },
                                 onOpenEmergencyId = { navController.navigate(Screen.EmergencyId.route) },
                                 isViewingDependent = familyState.isViewingDependent,
                                 onSwitchBackToSelf = {
                                     familyProfileManager.switchProfile(FamilyProfile.DEFAULT_SELF_ID)
                                 },
-                                watchStatusSummary = watchStatusSummary,
                                 onSignOutComplete = {
                                     smartwatchViewModel.cancelBackgroundSync()
                                     smartwatchViewModel.disconnectBleWatch()
@@ -490,15 +586,6 @@ private fun ProfileNavHost(
                             )
                         }
 
-                        composable(Screen.Smartwatch.route) {
-                            BackHandler { navController.popBackStack() }
-                            SmartwatchScreen(
-                                viewModel = smartwatchViewModel,
-                                sharedHealthState = sharedHealthState,
-                                onBack = { navController.popBackStack() }
-                            )
-                        }
-
                         composable(Screen.EcgRecording.route) {
                             BackHandler { navController.popBackStack() }
                             EcgRecordingScreen(
@@ -509,74 +596,8 @@ private fun ProfileNavHost(
                             )
                         }
 
-                        composable(Screen.ScanPrescription.route) {
-                            BackHandler { navController.popBackStack() }
-                            ScanPrescriptionScreen(
-                                viewModel = prescriptionViewModel,
-                                userAllergies = sharedHealthState.userProfile?.allergies,
-                                appPreferences = activeAppPreferences,
-                                onSavedSuccessfully = {
-                                    navController.navigate(Screen.PrescriptionHistory.route) {
-                                        popUpTo(Screen.ScanPrescription.route) { inclusive = true }
-                                    }
-                                },
-                                onBookLabTests = { tests ->
-                                    discoveryViewModel.openLabsForTests(tests)
-                                    navController.navigate(Screen.LabTestDiscovery.route)
-                                }
-                            )
-                        }
-
-                        composable(Screen.PrescriptionHistory.route) {
-                            BackHandler { navController.popBackStack() }
-                            PrescriptionHistoryScreen(
-                                viewModel = prescriptionViewModel,
-                                appPreferences = activeAppPreferences,
-                                userAllergies = sharedHealthState.userProfile?.allergies,
-                                onNavigateToScan = { navController.navigate(Screen.ScanPrescription.route) },
-                                onBookLabTests = { tests ->
-                                    discoveryViewModel.openLabsForTests(tests)
-                                    navController.navigate(Screen.LabTestDiscovery.route)
-                                }
-                            )
-                        }
-
-                        composable(Screen.MedicineDiscovery.route) {
-                            BackHandler { navController.popBackStack() }
-                            DiscoveryScreen(
-                                viewModel = discoveryViewModel,
-                                appPreferences = activeAppPreferences,
-                                onBack = { navController.popBackStack() },
-                                onBookCareAppointment = { name, spec, clinic ->
-                                    recordsViewModel.requestAppointmentPrefill(name, spec, clinic)
-                                    navigateTopLevel(Screen.Records.route)
-                                },
-                                onAskAboutItem = { query ->
-                                    assistantViewModel.sendMessage(query)
-                                    navigateTopLevel(Screen.Assistant.route)
-                                }
-                            )
-                        }
-
-                        composable(Screen.LabTestDiscovery.route) {
-                            BackHandler { navController.popBackStack() }
-                            DiscoveryScreen(
-                                viewModel = discoveryViewModel,
-                                appPreferences = activeAppPreferences,
-                                onBack = { navController.popBackStack() },
-                                onBookCareAppointment = { name, spec, clinic ->
-                                    recordsViewModel.requestAppointmentPrefill(name, spec, clinic)
-                                    navigateTopLevel(Screen.Records.route)
-                                },
-                                onAskAboutItem = { query ->
-                                    assistantViewModel.sendMessage(query)
-                                    navigateTopLevel(Screen.Assistant.route)
-                                }
-                            )
-                        }
                     }
 
-                    // Floating Translucent 4-Tab + Center '+' Pill Bar (auto-hides cleanly when soft keyboard is open)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = dockVisible,
                         enter = fadeIn() + slideInVertically { it / 2 },
@@ -587,8 +608,7 @@ private fun ProfileNavHost(
                             backdrop = backdrop,
                             items = BottomNavItems,
                             currentRoute = currentRoute,
-                            onSelect = { screen -> navigateTopLevel(screen.route) },
-                            onQuickActionClick = { showQuickActionSheet = true }
+                            onSelect = { screen -> navigateTopLevel(screen.route) }
                         )
                     }
                 }
@@ -599,10 +619,10 @@ private fun ProfileNavHost(
             QuickActionBottomSheet(
                 activeProfileName = activeProfile.bannerDisplayName,
                 onDismiss = { showQuickActionSheet = false },
-                onScanRx = { navController.navigate(Screen.ScanPrescription.route) },
+                onScanRx = ::openScanner,
                 onAnalyzeLabReport = {
                     openAddRecordSignal++
-                    navigateTopLevel(Screen.Records.route)
+                    navController.navigate(Screen.Labs.route)
                 },
                 onLogVital = {
                     openLogVitalsSignal++
@@ -656,9 +676,25 @@ private fun ProfileNavHost(
                     }
                 },
                 onOpenFullSettings = {
-                    navController.navigate(Screen.Profile.route)
+                    navController.navigate(Screen.Profile.route) { launchSingleTop = true }
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun PageHeader(title: String, profileChip: @Composable () -> Unit, onBack: (() -> Unit)? = null) {
+    val colors = MedZTheme.colors
+    Row(
+        Modifier.fillMaxWidth().background(colors.canvasTop.copy(alpha = .97f))
+            .statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            color = colors.inkPrimary, fontWeight = FontWeight.Bold)
+        profileChip()
     }
 }

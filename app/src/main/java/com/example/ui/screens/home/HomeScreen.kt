@@ -1,16 +1,15 @@
 package com.example.ui.screens.home
 
+import com.example.ui.navigation.TabBottomPadding
+import com.example.data.model.Appointment
+import androidx.compose.foundation.lazy.LazyListState
 import com.example.ui.components.ink
 import com.example.ui.components.glassClick
-import com.example.ui.components.glass
 import com.example.ui.components.GlassButton
 import com.example.ui.components.FrostedBackdrop
 import com.example.ui.components.recordBackdrop
 import com.example.ui.components.rememberGlassBackdrop
 import com.example.ui.components.Glass
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,27 +33,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.HighlightOff
-import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Watch
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -82,31 +70,24 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.model.Appointment
 import com.example.data.model.Prescription
 import com.example.data.repository.SharedHealthState
 import com.example.ui.components.AnimatedVitalNumber
 import com.example.ui.components.BentoTile
 import com.example.ui.components.ErrorRetryCard
 import com.example.ui.components.Icon3DName
-import com.example.ui.components.LogSymptomBottomSheet
-import com.example.ui.components.MedZBrandLogo
 import com.example.ui.components.MedZCard
 import com.example.ui.components.RoundIconButton
 import com.example.ui.components.SkeletonBox
@@ -116,13 +97,10 @@ import com.example.ui.components.motionAllowed
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.theme.MedZVisualTheme
-import com.example.util.AllergyConflictChecker
 import com.example.util.AppPreferences
 import com.example.util.ClinicalEvaluator
 import com.example.util.ClinicalSeverity
-import com.example.util.DoseLogStatus
 import com.example.util.DoseSlot
-import com.example.util.ScheduledMedication
 import com.example.util.SymptomJournalParser
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,10 +115,9 @@ private val HomeInsetCorner = MedZRadii.card
 @Composable
 fun HomeScreen(
     state: SharedHealthState,
-    onToggleTheme: () -> Unit,
+    onQuickAction: () -> Unit,
     onRetry: () -> Unit,
     onCallEmergency: (String) -> Unit,
-    onNavigateToAssistant: () -> Unit,
     onNavigateToScan: () -> Unit,
     onNavigateToHealth: () -> Unit,
     onNavigateToEcg: () -> Unit,
@@ -148,17 +125,15 @@ fun HomeScreen(
     onNavigateToLabTests: () -> Unit,
     onNavigateToRecords: () -> Unit,
     onNavigateToProfile: () -> Unit,
-    onNavigateToPrescriptionHistory: () -> Unit,
     watchStatusSummary: String = "Connect watch",
     onNavigateToSmartwatch: () -> Unit = {},
-    appPreferences: AppPreferences? = null,
+    appPreferences: AppPreferences,
     liveWatchBpmFlow: StateFlow<Int?>? = null,
     topRightProfileAction: @Composable () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
     var showNotificationsSheet by remember { mutableStateOf(false) }
-    var showSymptomSheet by remember { mutableStateOf(false) }
 
     val latestHrMetric = state.latestHeartRateMetric
     val latestBpMetric = state.latestBpMetric
@@ -191,17 +166,16 @@ fun HomeScreen(
         latestBpMetric?.let { ClinicalEvaluator.relativeTimeLabel(it) }?.takeIf { it.isNotBlank() }
     }
 
-    val nextAppointment = state.upcomingAppointments.firstOrNull()
-    val recentPrescriptions = state.prescriptions.take(3)
-    val hasNotificationDot = nextAppointment != null || state.activePrescriptions.isNotEmpty() || outOfRangeAlert != null
-    val appSettings = appPreferences?.state?.collectAsState()?.value
-
-    val todayFormatted by androidx.compose.runtime.produceState("") {
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
         while (true) {
-            value = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
-            kotlinx.coroutines.delay(60_000 - System.currentTimeMillis() % 60_000)
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60_000 - value % 60_000)
         }
     }
+    val todayFormatted = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(now))
+    val nextAppointment = remember(state.appointments, now) { nextVisit(state.upcomingAppointments, now) }
+    val hasNotificationDot = nextAppointment != null || state.activePrescriptions.isNotEmpty() || outOfRangeAlert != null
+    val appSettings by appPreferences.state.collectAsState()
 
     Column(
         modifier = modifier
@@ -215,11 +189,12 @@ fun HomeScreen(
             fullDisplayName = state.fullDisplayName,
             hasNotificationDot = hasNotificationDot,
             onNavigateToProfile = onNavigateToProfile,
-            onToggleTheme = onToggleTheme,
+            onQuickAction = onQuickAction,
             onOpenNotifications = { showNotificationsSheet = true },
             topRightProfileAction = topRightProfileAction
         )
         LazyColumn(
+            state = remember { LazyListState() },
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
@@ -228,76 +203,10 @@ fun HomeScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = 12.dp,
-                bottom = 116.dp
+                bottom = TabBottomPadding
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Editorial Summary Headline & Watch / Symptom Quick Chips
-            item(key = "home_headline") {
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MedZBrandLogo(
-                            size = 34.dp,
-                            cornerRadius = 10.dp,
-                            modifier = Modifier.testTag("home_brand_logo")
-                        )
-                        Text(
-                            text = "Heart Health",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = colors.inkPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SmartwatchStatusChip(
-                            baseSummary = watchStatusSummary,
-                            liveWatchBpmFlow = liveWatchBpmFlow,
-                            onClick = onNavigateToSmartwatch
-                        )
-
-                        if (appPreferences != null) {
-                            val recentSymptomCount = remember(appSettings?.symptomLogs) {
-                                SymptomJournalParser.filterRecent(appSettings?.symptomLogs.orEmpty(), days = 1).size
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .glassClick(Glass.Clear) { showSymptomSheet = true }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .testTag("home_log_symptom_button"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mood,
-                                    contentDescription = "Log Symptom or Mood",
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (recentSymptomCount > 0) {
-                                        "Symptom ($recentSymptomCount)"
-                                    } else {
-                                        "Log Symptom"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Critical Out-of-Range Vital Alert Banner (real values only)
             if (outOfRangeAlert != null) {
                 item(key = "home_out_of_range") {
@@ -374,15 +283,6 @@ fun HomeScreen(
                         cornerRadius = MedZRadii.hero
                     )
                 }
-                item(key = "home_skeleton_bento") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SkeletonBox(modifier = Modifier.weight(1f).height(126.dp), cornerRadius = HomeInsetCorner)
-                        SkeletonBox(modifier = Modifier.weight(1f).height(126.dp), cornerRadius = HomeInsetCorner)
-                    }
-                }
             } else {
                 item(key = "home_heart_hero") {
                     HeartHeroStage(
@@ -394,8 +294,8 @@ fun HomeScreen(
                         bpDia = latestBpDia,
                         bpUpdatedLabel = bpUpdatedLabel,
                         computedHrvMs = computedHrv,
-                        stress = remember(appSettings?.symptomLogs) {
-                            SymptomJournalParser.latestStress(appSettings?.symptomLogs.orEmpty())
+                        stress = remember(appSettings.symptomLogs) {
+                            SymptomJournalParser.latestStress(appSettings.symptomLogs)
                         },
                         overallStatusLabel = overallStatus.label,
                         overallStatusSeverity = overallStatus.severity,
@@ -403,126 +303,48 @@ fun HomeScreen(
                         onHealthClick = onNavigateToHealth
                     )
                 }
+            }
 
-                // Pastel Bento Quick Actions
-                item(key = "home_bento_grid") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            BentoTile(
-                                title = "Scan Rx",
-                                subtitle = "Read prescription",
-                                icon = Icon3DName.SCAN_RX,
-                                containerColor = colors.bentoMint,
-                                onClick = onNavigateToScan,
-                                modifier = Modifier.weight(1f)
-                            )
-                            BentoTile(
-                                title = "Track Health",
-                                subtitle = "Vitals & trends",
-                                icon = Icon3DName.TRACK_HEALTH,
-                                containerColor = colors.bentoSky,
-                                onClick = onNavigateToHealth,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            BentoTile(
-                                title = "Medicines",
-                                subtitle = "Tracker & guide",
-                                icon = Icon3DName.MEDICINES,
-                                containerColor = colors.bentoButter,
-                                onClick = onNavigateToMedicines,
-                                modifier = Modifier.weight(1f)
-                            )
-                            BentoTile(
-                                title = "Lab Tests",
-                                subtitle = "Labs & doctors",
-                                icon = Icon3DName.LAB_TESTS,
-                                containerColor = colors.bentoGray,
-                                onClick = onNavigateToLabTests,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                // Upcoming Doctor Appointment Inset Strip (Real visit OR calm empty CTA)
-                item(key = "home_doctor_strip") {
-                    DoctorStripCard(
-                        appointment = nextAppointment,
-                        onChatClick = onNavigateToAssistant,
-                        onOpenRecords = onNavigateToRecords
-                    )
-                }
-
-                // Today's Medications iOS Checklist Card
-                if (appPreferences != null) {
-                    item(key = "home_todays_meds_$todayFormatted") {
-                        TodaysMedicationsCard(
-                            scheduledMedications = state.activeSchedule(appSettings?.scheduledMedications.orEmpty()),
-                            doseLogRevision = appSettings?.doseLogRevision ?: 0,
-                            userAllergies = state.userProfile?.allergies,
-                            getDoseStatus = { medId, slot -> appPreferences.getDoseLogStatus(medId, slot) },
-                            onSetDoseStatus = { medId, slot, status -> appPreferences.setDoseLogStatus(medId, slot, status) },
-                            onRemoveMedication = { medId -> appPreferences.removeScheduledMedication(medId) },
-                            onScanRx = onNavigateToScan
-                        )
-                    }
-                }
-
-                // Recent Prescriptions Header
-                item(key = "home_recent_rx_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            val schedule = state.activeSchedule(appSettings.scheduledMedications)
+            val pending = DoseSlot.entries.firstNotNullOfOrNull { slot ->
+                schedule.firstOrNull { slot in it.slots && appPreferences.getDoseLogStatus(it.id, slot) == null }
+                    ?.let { "${slot.label} · ${it.displayTitle}" }
+            }
+            val upNext = pending ?: nextAppointment?.let { "${it.date} · ${it.time} · ${it.doctorName}" }
+            if (upNext != null) {
+                item(key = "home_up_next") {
+                    MedZCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = if (pending != null) onNavigateToMedicines else onNavigateToRecords
                     ) {
-                        Text(
-                            text = "Recent Prescriptions",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkPrimary
-                        )
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .glassClick(Glass.Clear, onClick = onNavigateToPrescriptionHistory)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "See all",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accent
-                            )
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Up Next", style = MaterialTheme.typography.labelLarge, color = colors.accent)
+                            Spacer(Modifier.width(12.dp))
+                            Text(upNext, style = MaterialTheme.typography.bodyMedium, color = colors.inkPrimary,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-
-                if (recentPrescriptions.isEmpty()) {
-                    item(key = "home_empty_rx") {
-                        HomeCalmEmptyInsetCard(
-                            title = "No prescriptions yet",
-                            subtitle = "Scan a prescription slip or note to extract medicines and schedule doses.",
-                            ctaLabel = "Scan Prescription",
-                            onCtaClick = onNavigateToScan
-                        )
+            }
+            item(key = "home_bento_grid") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BentoTile("Health Analysis", "Vitals & journal", Icon3DName.TRACK_HEALTH,
+                            colors.bentoSky, onNavigateToHealth, Modifier.weight(1f))
+                        BentoTile("Medicines & Order", "Daily schedule", Icon3DName.MEDICINES,
+                            colors.bentoButter, onNavigateToMedicines, Modifier.weight(1f))
                     }
-                } else {
-                    items(recentPrescriptions, key = { it.id.ifBlank { it.hashCode() } }) { rx ->
-                        EditorialPrescriptionRow(
-                            prescription = rx,
-                            onClick = onNavigateToPrescriptionHistory
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BentoTile("Smartwatch", watchStatusSummary, Icon3DName.WATCH,
+                            colors.bentoGray, onNavigateToSmartwatch, Modifier.weight(1f))
+                        BentoTile("Scan Rx", "Read prescription", Icon3DName.SCAN_RX,
+                            colors.bentoMint, onNavigateToScan, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        BentoTile("Labs & Doctors", "Find nearby care", Icon3DName.LAB_TESTS,
+                            colors.bentoMint, onNavigateToLabTests, Modifier.weight(1f))
+                        BentoTile("Medical Vault", "Records & visits", Icon3DName.DOCTOR_VISIT_BRIEF,
+                            colors.bentoSky, onNavigateToRecords, Modifier.weight(1f))
                     }
                 }
             }
@@ -611,7 +433,7 @@ fun HomeScreen(
                             cornerRadius = HomeInsetCorner,
                             onClick = {
                                 showNotificationsSheet = false
-                                onNavigateToPrescriptionHistory()
+                                onNavigateToMedicines()
                             }
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
@@ -636,16 +458,6 @@ fun HomeScreen(
             }
         }
     }
-
-    if (showSymptomSheet && appPreferences != null) {
-        LogSymptomBottomSheet(
-            onDismiss = { showSymptomSheet = false },
-            onSave = { entry ->
-                appPreferences.addSymptomLog(entry)
-                showSymptomSheet = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -656,7 +468,7 @@ private fun HomeIosHeader(
     fullDisplayName: String,
     hasNotificationDot: Boolean,
     onNavigateToProfile: () -> Unit,
-    onToggleTheme: () -> Unit,
+    onQuickAction: () -> Unit,
     onOpenNotifications: () -> Unit,
     topRightProfileAction: @Composable () -> Unit,
     modifier: Modifier = Modifier
@@ -685,6 +497,7 @@ private fun HomeIosHeader(
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(MedZRadii.chip))
                         .clickable(onClick = onNavigateToProfile)
+                        .semantics { contentDescription = "Profile & Emergency ID" }
                         .padding(end = 8.dp)
                 ) {
                     UserAvatar(
@@ -695,7 +508,7 @@ private fun HomeIosHeader(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Hello, $firstName",
+                            text = "Hi, $firstName",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.2).sp
@@ -719,11 +532,11 @@ private fun HomeIosHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RoundIconButton(
-                        icon = Icons.Outlined.Palette,
-                        contentDescription = "Switch visual theme",
-                        onClick = onToggleTheme,
+                        icon = Icons.Outlined.Add,
+                        contentDescription = "Quick Actions",
+                        onClick = onQuickAction,
                         size = 40.dp,
-                        modifier = Modifier.testTag("home_theme_toggle_button")
+                        modifier = Modifier.testTag("nav_quick_action_button")
                     )
                     RoundIconButton(
                         icon = Icons.Outlined.Notifications,
@@ -740,54 +553,18 @@ private fun HomeIosHeader(
     }
 }
 
-/**
- * Isolated leaf composable: reads ticking live BPM without recomposing HomeScreen headline or scroll list.
- */
-@Composable
-private fun SmartwatchStatusChip(
-    baseSummary: String,
-    liveWatchBpmFlow: StateFlow<Int?>?,
-    onClick: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    val liveBpm by liveWatchBpmFlow?.collectAsState() ?: remember { mutableStateOf(null) }
-    val label = remember(baseSummary, liveBpm) {
-        when {
-            liveBpm != null -> "Live ${liveBpm} bpm"
-            else -> baseSummary
+internal fun nextVisit(visits: List<Appointment>, now: Long): Appointment? {
+    val formats = listOf("yyyy-MM-dd h:mm a", "yyyy-MM-dd HH:mm").map {
+        SimpleDateFormat(it, Locale.ENGLISH).apply { isLenient = false }
+    }
+    return visits.mapNotNull { visit ->
+        val text = "${visit.date} ${visit.time}".trim()
+        val time = formats.firstNotNullOfOrNull { format ->
+            val position = java.text.ParsePosition(0)
+            format.parse(text, position)?.time?.takeIf { position.index == text.length }
         }
-    }
-    Row(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .glassClick(Glass.Clear, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
-            .testTag("home_smartwatch_shortcut"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Watch,
-            contentDescription = "Smartwatch status",
-            tint = colors.accent,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold,
-            color = colors.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = "Open Smartwatch settings",
-            tint = colors.inkMuted,
-            modifier = Modifier.size(18.dp)
-        )
-    }
+        time?.takeIf { it >= now }?.let { it to visit }
+    }.minByOrNull { it.first }?.second
 }
 
 private fun extractPhoneNumber(contact: String?): String? {
@@ -1115,557 +892,5 @@ private fun HomeLiveHeartRateCardBody(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun DoctorStripCard(
-    appointment: Appointment?,
-    onChatClick: () -> Unit,
-    onOpenRecords: () -> Unit
-) {
-    val colors = MedZTheme.colors
-
-    MedZCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_doctor_strip_card"),
-        containerColor = if (appointment != null) colors.bentoButter else colors.cardSurface,
-        cornerRadius = HomeInsetCorner,
-        onClick = onOpenRecords
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (appointment != null) {
-                UserAvatar(
-                    photoUrl = null,
-                    displayName = appointment.doctorName,
-                    size = 44.dp
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = appointment.doctorName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${appointment.specialty ?: "Visit"} • ${appointment.date}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                RoundIconButton(
-                    icon = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = "Ask Med Z about visit",
-                    onClick = onChatClick,
-                    size = 40.dp
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                RoundIconButton(
-                    icon = Icons.Outlined.CalendarToday,
-                    contentDescription = "View appointment details",
-                    onClick = onOpenRecords,
-                    size = 40.dp
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(colors.iconButtonBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CalendarToday,
-                        contentDescription = null,
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "No upcoming visits",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.inkPrimary
-                    )
-                    Text(
-                        text = "Keep track of doctor or lab visits",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .glassClick(Glass.Primary, onClick = onOpenRecords)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Schedule Visit",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Glass.Primary.ink
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeCalmEmptyInsetCard(
-    title: String,
-    subtitle: String,
-    ctaLabel: String,
-    onCtaClick: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    MedZCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.cardSurface,
-        cornerRadius = HomeInsetCorner
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = colors.inkPrimary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .glassClick(Glass.Primary, onClick = onCtaClick)
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = ctaLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Glass.Primary.ink
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditorialPrescriptionRow(
-    prescription: Prescription,
-    onClick: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    MedZCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = colors.cardSurface,
-        cornerRadius = HomeInsetCorner,
-        onClick = onClick
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.bentoMint),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Medication,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = prescription.diagnosis?.takeIf { it.isNotBlank() } ?: "Prescription",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${prescription.doctorName} • ${prescription.date}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!prescription.medicationsSummary.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = prescription.medicationsSummary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "View prescription",
-                tint = colors.inkMuted
-            )
-        }
-    }
-}
-
-@Composable
-private fun TodaysMedicationsCard(
-    scheduledMedications: List<ScheduledMedication>,
-    doseLogRevision: Int,
-    userAllergies: String?,
-    getDoseStatus: (String, DoseSlot) -> DoseLogStatus?,
-    onSetDoseStatus: (String, DoseSlot, DoseLogStatus?) -> Unit,
-    onRemoveMedication: (String) -> Unit,
-    onScanRx: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val totalDoses = remember(scheduledMedications, doseLogRevision) {
-        scheduledMedications.sumOf { it.slots.size }
-    }
-    val takenDoses = remember(scheduledMedications, doseLogRevision) {
-        scheduledMedications.sumOf { med ->
-            med.slots.count { slot -> getDoseStatus(med.id, slot) == DoseLogStatus.TAKEN }
-        }
-    }
-
-    MedZCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_todays_medications_card"),
-        containerColor = colors.cardSurface,
-        cornerRadius = HomeInsetCorner
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Today's Medications",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary
-                    )
-                    Text(
-                        text = if (totalDoses > 0) {
-                            "$takenDoses of $totalDoses doses taken"
-                        } else {
-                            "Daily schedule from your prescriptions"
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.inkSecondary
-                    )
-                }
-                if (totalDoses > 0) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(MedZRadii.chip))
-                            .background(
-                                if (takenDoses == totalDoses) colors.statusGood.copy(alpha = 0.18f)
-                                else colors.iconButtonBg
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "$takenDoses/$totalDoses",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = if (takenDoses == totalDoses) colors.statusGood else colors.inkPrimary
-                        )
-                    }
-                }
-            }
-
-            if (scheduledMedications.isEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onScanRx)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "No medications scheduled yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Scan Rx",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accent
-                    )
-                }
-            } else {
-                val activeSlots = remember(scheduledMedications) {
-                    DoseSlot.entries.filter { slot -> scheduledMedications.any { slot in it.slots } }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    activeSlots.forEach { slot ->
-                        val slotMeds = scheduledMedications.filter { slot in it.slots }
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = slot.label.uppercase(Locale.getDefault()),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.6.sp
-                                    ),
-                                    color = colors.inkMuted
-                                )
-                                Text(
-                                    text = when (slot) {
-                                        DoseSlot.MORNING -> "8:00 AM"
-                                        DoseSlot.AFTERNOON -> "1:00 PM"
-                                        DoseSlot.NIGHT -> "9:00 PM"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.inkMuted
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                            ) {
-                                slotMeds.forEachIndexed { idx, med ->
-                                    if (idx > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 52.dp),
-                                            thickness = 0.75.dp,
-                                            color = colors.divider
-                                        )
-                                    }
-                                    val status = remember(med.id, slot, doseLogRevision) {
-                                        getDoseStatus(med.id, slot)
-                                    }
-                                    val conflicts = remember(med.displayTitle, userAllergies) {
-                                        AllergyConflictChecker.findDetailedConflicts(med.displayTitle, userAllergies)
-                                    }
-                                    val isTaken = status == DoseLogStatus.TAKEN
-                                    val isMissed = status == DoseLogStatus.MISSED
-
-                                    val checkBg = if (isTaken) colors.statusGood else Color.Transparent
-                                    val checkScale by animateFloatAsState(
-                                        targetValue = if (isTaken) 1f else 0.92f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        ),
-                                        label = "dose_check_scale"
-                                    )
-
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            // iOS Circular Animated Checkmark (48dp touch target)
-                                            Box(
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .clip(CircleShape)
-                                                    .clickable(role = Role.Checkbox) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onSetDoseStatus(
-                                                            med.id,
-                                                            slot,
-                                                            if (isTaken) null else DoseLogStatus.TAKEN
-                                                        )
-                                                    }
-                                                    .semantics {
-                                                        contentDescription = if (isTaken) "Mark ${med.name} untaken" else "Mark ${med.name} taken"
-                                                    }
-                                                    .testTag("dose_taken_${med.id}_${slot.name.lowercase()}"),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(26.dp)
-                                                        .graphicsLayer {
-                                                            scaleX = checkScale
-                                                            scaleY = checkScale
-                                                        }
-                                                        .clip(CircleShape)
-                                                        .background(checkBg)
-                                                        .border(
-                                                            width = 1.75.dp,
-                                                            color = if (isTaken) colors.statusGood else colors.inkMuted.copy(alpha = 0.55f),
-                                                            shape = CircleShape
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    if (isTaken) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            Spacer(modifier = Modifier.width(6.dp))
-
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = med.displayTitle,
-                                                    style = MaterialTheme.typography.titleSmall.copy(
-                                                        textDecoration = if (isTaken) TextDecoration.LineThrough else TextDecoration.None
-                                                    ),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (isTaken) colors.inkMuted else colors.inkPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (med.instructions.isNotBlank()) {
-                                                    Text(
-                                                        text = med.instructions,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.inkMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-
-                                            Spacer(modifier = Modifier.width(6.dp))
-
-                                            // Compact Missed Toggle Pill
-                                            Row(
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .glassClick(if (isMissed) Glass.Butter else Glass.Clear) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onSetDoseStatus(
-                                                            med.id,
-                                                            slot,
-                                                            if (isMissed) null else DoseLogStatus.MISSED
-                                                        )
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                                                    .testTag("dose_missed_${med.id}_${slot.name.lowercase()}"),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.HighlightOff,
-                                                    contentDescription = "Mark missed",
-                                                    tint = if (isMissed) colors.statusCaution else colors.inkMuted,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "Missed",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (isMissed) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isMissed) Glass.Butter.ink else colors.inkPrimary
-                                                )
-                                            }
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .glassClick(Glass.Clear) { onRemoveMedication(med.id) }
-                                                    .padding(6.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Close,
-                                                    contentDescription = "Remove ${med.name} from schedule",
-                                                    tint = colors.inkMuted,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                        }
-
-                                        if (conflicts.isNotEmpty()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 36.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(colors.statusCaution.copy(alpha = 0.16f))
-                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.WarningAmber,
-                                                    contentDescription = "Allergy conflict",
-                                                    tint = colors.statusCaution,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = conflicts.first().message,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.inkPrimary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

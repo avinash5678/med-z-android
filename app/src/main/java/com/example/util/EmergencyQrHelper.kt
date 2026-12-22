@@ -51,6 +51,21 @@ object EmergencyQrHelper {
         )
     }
 
+    fun emergencyCardSvg(payload: String): String = buildString {
+        val matrix = encodeQrBitMatrix(payload, sizePx = 0)
+        val width = matrix.width + 8
+        append("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width ${width + 6}">""")
+        append("""<rect width="100%" height="100%" fill="white"/>""")
+        append("""<text x="50%" y="5" font-family="sans-serif" font-size="3" text-anchor="middle">Med Z Emergency ID</text>""")
+        append("<path shape-rendering=\"crispEdges\" d=\"")
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                if (matrix[x, y]) append("M${x + 4} ${y + 10}h1v1h-1z")
+            }
+        }
+        append("\"/></svg>")
+    }
+
     fun createQrBitmap(payload: String, sizePx: Int = 512): Bitmap {
         val matrix = encodeQrBitMatrix(payload, sizePx)
         val width = matrix.width

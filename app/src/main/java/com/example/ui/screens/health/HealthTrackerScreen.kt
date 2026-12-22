@@ -1,13 +1,16 @@
 package com.example.ui.screens.health
 
+import com.example.ui.navigation.TabBottomPadding
+import androidx.compose.foundation.lazy.LazyListState
+import com.example.ui.components.SegmentedMetricStrip
+import com.example.ui.components.SparklineCanvas
+import androidx.compose.foundation.shape.CircleShape
 import com.example.ui.components.glass
 import com.example.ui.components.glassClick
 import com.example.ui.components.ink
 import com.example.ui.components.GlassButton
 import com.example.ui.components.Glass
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +116,7 @@ fun HealthTrackerScreen(
     viewModel: HealthViewModel,
     settings: AppSettingsState,
     onOpenEcgRecording: () -> Unit = {},
+    watchConnected: Boolean,
     onOpenSmartwatch: () -> Unit = {},
     overrideState: SharedHealthState? = null,
     liveWatchBpmFlow: StateFlow<Int?>? = null,
@@ -196,6 +200,7 @@ fun HealthTrackerScreen(
             topRightProfileAction = topRightProfileAction
         )
         LazyColumn(
+            state = remember { LazyListState() },
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
@@ -204,7 +209,7 @@ fun HealthTrackerScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = 12.dp,
-                bottom = 116.dp
+                bottom = TabBottomPadding
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -323,7 +328,7 @@ fun HealthTrackerScreen(
                                 )
                             }
                         }
-                        Row(
+                        if (!watchConnected) Row(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .glassClick(Glass.Clear, onClick = onOpenSmartwatch)
@@ -509,7 +514,7 @@ fun HealthTrackerScreen(
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
                                 Text(
-                                    text = "R-R variability",
+                                    text = "Average variability",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSecondary
                                 )
@@ -577,6 +582,14 @@ fun HealthTrackerScreen(
                         symptomLogs = symptomLogs,
                         rangeDays = controls.selectedRangeDays,
                         onLogSymptomClick = { showSymptomSheet = true }
+                    )
+                }
+
+                item(key = "diagnostics_pair") {
+                    DiagnosticsSnapshotPair(
+                        latestHrMetric = latestHrInRange,
+                        allMetrics = filteredMetrics,
+                        onOpenEcg = onOpenEcgRecording
                     )
                 }
 
@@ -829,8 +842,9 @@ private fun HealthTrackerIosHeader(
                     modifier = Modifier.testTag("health_open_ecg_button")
                 )
                 Text(
-                    text = "Track",
-                    style = MaterialTheme.typography.headlineMedium.copy(
+                    text = "Health Analysis",
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp
                     ),
@@ -1232,6 +1246,188 @@ private fun LogVitalsBottomSheet(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsSnapshotPair(
+    latestHrMetric: HealthMetric?,
+    allMetrics: List<HealthMetric>,
+    onOpenEcg: () -> Unit
+) {
+    val colors = MedZTheme.colors
+    val iconCircle = Color.White
+    val latestHr = latestHrMetric?.heartRate
+    val updatedLabel = remember(latestHrMetric) {
+        latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it) }?.takeIf { it.isNotBlank() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MedZCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = colors.bentoSky,
+            cornerRadius = TrackerInsetCorner,
+            onClick = onOpenEcg
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(iconCircle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MonitorHeart,
+                                contentDescription = "Heartbeat",
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Diagnostics",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
+                            )
+                            if (updatedLabel != null) {
+                                Text(
+                                    text = "Updated $updatedLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = colors.inkSecondary
+                                )
+                            }
+                        }
+                    }
+                    if (latestHr != null) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(MedZRadii.chip))
+                                    .background(iconCircle)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "$latestHr bpm",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                            }
+                            SourceBadge(
+                                label = latestHrMetric.shortSourceLabel,
+                                containerColor = iconCircle.copy(alpha = 0.85f),
+                                contentColor = colors.inkSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (latestHr != null) {
+                        AnimatedVitalNumber(
+                            targetValue = latestHr,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                            color = colors.inkPrimary
+                        )
+                    } else {
+                        Text(
+                            text = "—",
+                            style = MaterialTheme.typography.displayMedium,
+                            color = colors.inkPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (latestHr != null) "bpm" else "No data yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val pulse = remember(allMetrics) {
+                    allMetrics.sortedBy { it.effectiveRecordedAtMs }.mapNotNull { it.heartRate?.toFloat() }
+                }
+                Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
+                    if (pulse.size >= 2) SparklineCanvas(pulse, colors.signal, Modifier.fillMaxSize())
+                    else Text(if (pulse.isEmpty()) "No pulse recording yet — connect BLE watch or log manually" else "Log another reading to see the trend.")
+                }
+            }
+        }
+
+        val intervals = remember(allMetrics) {
+            allMetrics.sortedByDescending { it.effectiveRecordedAtMs }.asSequence()
+                .flatMap { it.measuredIntervals.asReversed() }.take(4).toList()
+        }
+        val latestRr = intervals.firstOrNull()
+        val recentRrSegments = intervals.mapIndexed { idx, ms -> "$ms ms" to (idx == 0) }
+
+        MedZCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = colors.bentoMint,
+            cornerRadius = TrackerInsetCorner
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(iconCircle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = "R-R interval",
+                            tint = colors.inkPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = latestRr?.toString() ?: "—",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkPrimary
+                            )
+                            if (latestRr != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "ms",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSecondary,
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (latestRr != null) "Latest measured R-R interval" else "Connect a watch that reports R-R intervals",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+                }
+                if (recentRrSegments.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SegmentedMetricStrip(recentRrSegments, inactiveColor = colors.inkPrimary.copy(alpha = 0.16f))
                 }
             }
         }

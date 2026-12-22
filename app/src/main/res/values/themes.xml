@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.Light.NoActionBar">
-        <item name="android:forceDarkAllowed">false</item>
+    <style name="BaseTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@color/ios_grouped_bg</item>
         <item name="android:colorBackground">@color/ios_grouped_bg</item>
     </style>
+    <style name="Theme.MyApplication" parent="BaseTheme" />
 </resources>

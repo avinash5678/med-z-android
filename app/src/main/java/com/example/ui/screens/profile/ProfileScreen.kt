@@ -1,5 +1,7 @@
 package com.example.ui.screens.profile
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.example.ui.components.ink
 import com.example.ui.components.GlassButton
 import com.example.ui.components.Glass
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Lock
@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
@@ -94,6 +93,9 @@ import com.example.util.AppPreferences
 import com.example.util.GlucoseUnit
 import com.example.util.WeightUnit
 import com.example.util.getAppCheckDebugToken
+import com.example.ui.screens.auth.EmailOtpForm
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,12 +106,10 @@ fun ProfileScreen(
     onSelectVisualTheme: (MedZVisualTheme) -> Unit,
     onScreenshotProtectionChanged: (Boolean) -> Unit,
     onCallEmergency: (String) -> Unit,
-    onOpenEcgRecording: () -> Unit,
-    onOpenSmartwatch: () -> Unit = {},
+    onOpenFamily: () -> Unit,
     onOpenEmergencyId: () -> Unit = {},
     isViewingDependent: Boolean = false,
     onSwitchBackToSelf: () -> Unit = {},
-    watchStatusSummary: String = "Connect watch",
     onSignOutComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -118,6 +118,7 @@ fun ProfileScreen(
     val settings by appPreferences.state.collectAsState()
     val colors = MedZTheme.colors
     val context = LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
     val notifPrefs = remember { context.getSharedPreferences("medz_notification_prefs", Context.MODE_PRIVATE) }
 
     var medRemindersEnabled by remember {
@@ -142,11 +143,12 @@ fun ProfileScreen(
             .background(colors.backgroundBrush)
     ) {
         LazyColumn(
+            state = remember { LazyListState() },
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .navigationBarsPadding()
                 .testTag("profile_screen_list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // 1. Header
@@ -156,12 +158,9 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Profile",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary
-                    )
+                    GlassButton(variant = Glass.Clear, onClick = onOpenFamily) {
+                        Text("Family Profiles")
+                    }
                     RoundIconButton(
                         icon = Icons.Outlined.Edit,
                         contentDescription = "Edit medical profile",
@@ -227,112 +226,6 @@ fun ProfileScreen(
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            // 3. Heart Measurement Feature Shortcut (Pulse Timer)
-            item {
-                MedZCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_ecg_card"),
-                    containerColor = colors.bentoSky,
-                    cornerRadius = MedZRadii.card,
-                    onClick = onOpenEcgRecording
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Pulse Timer",
-                                tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pulse Cadence Timer",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.inkPrimary
-                            )
-                            Text(
-                                text = "30-second manual tap counter • Not a medical device",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSecondary
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Launch Pulse Timer",
-                            tint = colors.inkPrimary
-                        )
-                    }
-                }
-            }
-
-            // 3b. Smartwatch & Wearables Sync Shortcut
-            item {
-                MedZCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_smartwatch_card"),
-                    containerColor = colors.bentoMint,
-                    cornerRadius = MedZRadii.card,
-                    onClick = onOpenSmartwatch
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Watch,
-                                contentDescription = "Smartwatch and sync",
-                                tint = colors.inkPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Smartwatch & Sync",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.inkPrimary
-                            )
-                            Text(
-                                text = "$watchStatusSummary • Health Connect & BLE",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSecondary
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open Smartwatch settings",
-                            tint = colors.inkPrimary
-                        )
                     }
                 }
             }
@@ -983,12 +876,12 @@ fun ProfileScreen(
             ) {
                 Text("Privacy Policy & Medical Disclaimer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
                 Text(
-                    text = "• Private Cloud Vault: Your profile, vitals, prescriptions, appointments, and records are scoped exclusively to your signed-in Google UID with server-side Firestore owner rules.",
+                    text = "• Private Cloud Vault: Med Z stores your own health records and chat history in Google Cloud Firestore under your account. Family profiles and their records are stored on this device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
                 Text(
-                    text = "• AI Privacy: Health context is NEVER sent to Ask Med Z unless you explicitly enable 'Share Vitals with Ask Med Z'.",
+                    text = "• AI Privacy: Google Gemini processes messages and images you submit to AI features. The Share Vitals setting controls additional health context in chat.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
@@ -998,7 +891,7 @@ fun ProfileScreen(
                     color = colors.inkSecondary
                 )
                 Text(
-                    text = "• Data Control: You can export all your records in JSON or permanently delete your account and all cloud data at any time from Profile.",
+                    text = "• Data Control: Use Profile to export JSON or delete your account. Copies you exported or shared and local data on other devices must be removed separately.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
@@ -1010,7 +903,7 @@ fun ProfileScreen(
         AlertDialog(
             onDismissRequest = { showSignOutDialog = false },
             title = { Text("Sign out of Med Z?") },
-            text = { Text("Your health records and vitals remain safely synced to your Google account.") },
+            text = { Text("Signing out leaves local data on this device. Family profiles are stored only here.") },
             confirmButton = {
                 GlassButton(
                     variant = Glass.Clear,
@@ -1030,13 +923,20 @@ fun ProfileScreen(
         )
     }
 
+    val deletionScope = rememberCoroutineScope()
+    var deletionEmail by remember { mutableStateOf<String?>(null) }
+    if (deletionEmail != null && activity != null) {
+        EmailOtpForm(deletionEmail, { deletionEmail = null }) { credential ->
+            viewModel.deleteAccountAndAllData(activity, credential, onSignOutComplete)
+        }
+    }
     if (showDeleteAccountDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteAccountDialog = false },
             title = { Text("Delete Account & All Data?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This permanently erases your Medical ID, vitals, prescriptions, appointments, clinical documents, and chat history. Type DELETE to confirm.")
+                    Text("Verify your identity to permanently erase your Med Z account, cloud health data, chat history and all family profiles on this device. Data on other devices must be cleared separately. Type DELETE to confirm.")
                     OutlinedTextField(
                         value = deleteConfirmInput,
                         onValueChange = { deleteConfirmInput = it },
@@ -1049,10 +949,13 @@ fun ProfileScreen(
             confirmButton = {
                 GlassButton(
                     variant = Glass.Clear,
-                    enabled = deleteConfirmInput.trim().equals("DELETE", ignoreCase = true) && !controls.isDeletingAccount,
+                    enabled = activity != null && deleteConfirmInput.trim().equals("DELETE", ignoreCase = true) && !controls.isDeletingAccount,
                     onClick = {
                         showDeleteAccountDialog = false
-                        viewModel.deleteAccountAndAllData(onSignOutComplete)
+                        deletionEmail = viewModel.deletionEmail
+                        if (deletionEmail == null && activity != null) {
+                            deletionScope.launch { viewModel.deleteAccountAndAllData(activity, null, onSignOutComplete) }
+                        }
                     }
                 ) {
                     Text("Delete Permanently", color = Glass.Alert.ink, fontWeight = FontWeight.Bold)

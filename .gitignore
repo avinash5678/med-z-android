@@ -20,3 +20,12 @@ debug.keystore
 
 .antigravity/
 app/google-services.json
+
+*.jks
+*.keystore
+
+functions/node_modules/
+functions/.env*
+functions/.secret.local
+functions/.dev.vars*
+functions/.wrangler/

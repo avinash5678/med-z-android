@@ -1,5 +1,11 @@
 package com.example.ui.screens.discovery
 
+import com.example.ui.navigation.TabBottomPadding
+import androidx.compose.foundation.lazy.LazyListState
+import com.example.util.LabBiomarkerAnalyzer
+import com.example.ui.components.LabTrendsCard
+import com.example.ui.viewmodel.RecordsViewModel
+import com.example.ui.screens.records.RecordEditor
 import com.example.ui.components.ink
 import com.example.ui.components.glassClick
 import com.example.ui.components.GlassButton
@@ -26,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,7 +41,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Biotech
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -114,7 +118,11 @@ fun DiscoveryScreen(
     onAskAboutItem: (String) -> Unit,
     onBookCareAppointment: (doctorOrLab: String, specialty: String, clinicOrAddress: String) -> Unit = { _, _, _ -> },
     appPreferences: AppPreferences? = null,
-    onBack: (() -> Unit)? = null,
+    recordsViewModel: RecordsViewModel? = null,
+    onClearBookingTests: () -> Unit = {},
+    openAddRecordSignal: Int = 0,
+    onAddRecordSignalConsumed: () -> Unit = {},
+    onOpenAppointments: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -127,6 +135,9 @@ fun DiscoveryScreen(
     LaunchedEffect(context, appPreferences) {
         if (appPreferences != null) {
             viewModel.attachContext(context, appPreferences)
+            if (!viewModel.uiState.value.hasAreaSelected && viewModel.hasLocationPermission()) {
+                viewModel.detectCurrentLocation()
+            }
         }
     }
 
@@ -140,11 +151,16 @@ fun DiscoveryScreen(
         }
     }
 
-    // Auto-trigger location detection once if permission is already granted and no area is set
-    LaunchedEffect(Unit) {
-        if (!state.hasAreaSelected && viewModel.hasLocationPermission()) {
-            viewModel.detectCurrentLocation()
+    var showLabReport by remember { mutableStateOf(false) }
+    LaunchedEffect(openAddRecordSignal) {
+        if (openAddRecordSignal > 0) {
+            viewModel.setTab(DiscoveryTab.LABS)
+            showLabReport = true
+            onAddRecordSignalConsumed()
         }
+    }
+    if (showLabReport && recordsViewModel != null) {
+        RecordEditor(recordsViewModel) { showLabReport = false }
     }
 
     val openMaps: (NearbyCarePlace) -> Unit = remember(context, state.locationLabel) {
@@ -182,8 +198,7 @@ fun DiscoveryScreen(
             .fillMaxSize()
             .background(colors.backgroundBrush)
     ) {
-        // 1. Sticky Frosted-Glass iOS Header
-        DiscoveryStickyHeader(
+        if (isCareFinderMode) DiscoveryStickyHeader(
             activeTab = state.activeTab,
             locationLabel = state.locationLabel,
             locationLat = state.locationLat,
@@ -191,7 +206,6 @@ fun DiscoveryScreen(
             isDetectingLocation = state.isDetectingLocation,
             locationError = state.locationError,
             bookingLabTests = state.bookingLabTests,
-            onBack = onBack,
             onSelectTab = viewModel::setTab,
             onDetectLocation = {
                 if (viewModel.hasLocationPermission()) {
@@ -205,20 +219,33 @@ fun DiscoveryScreen(
                 dialogValidationError = null
                 showEditLocationDialog = true
             },
-            onClearBookingTests = viewModel::clearBookingLabTests
+            onClearBookingTests = onClearBookingTests
         )
 
         // 2. Smooth 60fps Scrollable Feed
         LazyColumn(
+            state = remember(state.activeTab) { LazyListState() },
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .testTag("discovery_screen_list"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 116.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = if (state.activeTab == DiscoveryTab.MEDICINES) TabBottomPadding else 116.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (isCareFinderMode) {
-                // Specialty snap-scrolling chips on Doctors tab
+                item(key = "care_actions") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.activeTab == DiscoveryTab.LABS) {
+                            GlassButton(onClick = { showLabReport = true }, modifier = Modifier.weight(1f)) {
+                                Text("Analyze Lab Report", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        GlassButton(variant = Glass.Clear, onClick = onOpenAppointments,
+                            modifier = Modifier.weight(1f).testTag("labs_appointments")) {
+                            Text("Appointments")
+                        }
+                    }
+                }
                 if (state.activeTab == DiscoveryTab.DOCTORS) {
                     item(key = "doctor_specialties", contentType = "filter_strip") {
                         DoctorSpecialtyStrip(
@@ -461,8 +488,27 @@ fun DiscoveryScreen(
                         )
                     }
                 }
+                if (state.activeTab == DiscoveryTab.LABS && recordsViewModel != null) {
+                    item(key = "lab_trends") {
+                        val health by recordsViewModel.sharedState.collectAsState()
+                        LabTrendsCard(
+                            seriesList = remember(health.records) { LabBiomarkerAnalyzer.extractSeries(health.records) },
+                            onAddLabReportClick = { showLabReport = true }
+                        )
+                    }
+                    item(key = "lab_guide") {
+                        GlassButton(variant = Glass.Clear, onClick = { viewModel.setTab(DiscoveryTab.LAB_TESTS) },
+                            modifier = Modifier.fillMaxWidth()) { Text("Lab Test Reference Guide") }
+                    }
+                }
             } else {
-                // Reference Catalog Tabs: Lab Tests & Medicines (INR)
+                if (state.activeTab == DiscoveryTab.LAB_TESTS) {
+                    item {
+                        GlassButton(variant = Glass.Clear, onClick = { viewModel.setTab(DiscoveryTab.LABS) }) {
+                            Text("Back to nearby labs")
+                        }
+                    }
+                }
                 item(key = "catalog_search", contentType = "search_bar") {
                     CatalogSearchBar(
                         initialQuery = state.searchQuery,
@@ -851,7 +897,6 @@ private fun DiscoveryStickyHeader(
     isDetectingLocation: Boolean,
     locationError: String?,
     bookingLabTests: List<String>,
-    onBack: (() -> Unit)?,
     onSelectTab: (DiscoveryTab) -> Unit,
     onDetectLocation: () -> Unit,
     onEditLocation: () -> Unit,
@@ -869,63 +914,10 @@ private fun DiscoveryStickyHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Title + Mode Switcher Pill (Nearby Care vs INR Reference Guides)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (onBack != null) {
-                    RoundIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Go back",
-                        onClick = onBack,
-                        size = 42.dp,
-                        modifier = Modifier.testTag("discovery_back_button")
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isCareFinder) "Labs & Doctors" else "INR Care Guides",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (isCareFinder) "India Care Finder" else "Tests & medicines reference",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkSecondary
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(MedZRadii.chip),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .glassClick(Glass.Clear) {
-                            onSelectTab(if (isCareFinder) DiscoveryTab.LAB_TESTS else DiscoveryTab.LABS)
-                        }
-                        .testTag(
-                            if (isCareFinder) "discovery_tab_lab_tests" else "discovery_tab_labs"
-                        )
-                ) {
-                    Text(
-                        text = if (isCareFinder) "INR Guides" else "Nearby Care",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
             // Compact iOS Location Bar inside sticky header when in Care Finder mode
             if (isCareFinder) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1068,18 +1060,10 @@ private fun DiscoveryStickyHeader(
                         onSelectTab(if (idx == 0) DiscoveryTab.LABS else DiscoveryTab.DOCTORS)
                     }
                 )
-            } else {
-                MedZSegmentedControl(
-                    options = listOf("Lab Tests", "Medicines"),
-                    selectedIndex = if (activeTab == DiscoveryTab.LAB_TESTS) 0 else 1,
-                    onSelect = { idx ->
-                        onSelectTab(if (idx == 0) DiscoveryTab.LAB_TESTS else DiscoveryTab.MEDICINES)
-                    }
-                )
             }
 
             // Dismissible "Booking for: ..." Context Banner pinned right below switcher
-            if (activeTab == DiscoveryTab.LABS && bookingLabTests.isNotEmpty()) {
+            if (bookingLabTests.isNotEmpty()) {
                 val testSummary = bookingLabTests.joinToString(", ")
                 Row(
                     modifier = Modifier
@@ -1473,7 +1457,7 @@ private fun NearbyCarePlaceCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Book Appointment",
+                        text = "Add to Appointments",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,

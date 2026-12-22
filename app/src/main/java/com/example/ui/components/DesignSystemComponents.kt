@@ -148,17 +148,17 @@ fun BentoTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon3D(icon, Modifier.size(60.dp), interactions = interactions)
+            Icon3D(icon, Modifier.size(48.dp), interactions = interactions)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -419,12 +419,10 @@ fun FloatingPillTabBar(
     items: List<Screen>,
     currentRoute: String?,
     onSelect: (Screen) -> Unit,
-    onQuickActionClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null
 ) {
     val haptic = LocalHapticFeedback.current
-    val colors = MedZTheme.colors
     Box(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
@@ -437,22 +435,17 @@ fun FloatingPillTabBar(
                 .glass(Glass.Dock).padding(8.dp)
                 .testTag("med_z_bottom_navigation")
         ) {
-            val slot = maxWidth / (items.size + 1)
+            val slot = maxWidth / items.size
             val index = items.indexOfFirst { it.route == currentRoute }
             val x by animateFloatAsState(
-                with(LocalDensity.current) { (slot * (if (index >= 2) index + 1 else index) + (slot - 48.dp) / 2).toPx() },
+                with(LocalDensity.current) { (slot * index + (slot - 48.dp) / 2).toPx() },
                 spring(dampingRatio = 0.82f, stiffness = 380f), label = "tab"
             )
             if (index >= 0) {
                 Box(Modifier.size(48.dp).graphicsLayer { translationX = x }.glass(Glass.Thumb))
             }
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceAround) {
-                items.forEachIndexed { i, screen ->
-                    if (i == 2) {
-                        RoundIconButton(Icons.Rounded.Add, "Quick Actions", onQuickActionClick,
-                            modifier = Modifier.testTag("nav_quick_action_button"),
-                            variant = Glass.Primary, size = 48.dp)
-                    }
+                items.forEach { screen ->
                     FloatingTabPillItem(screen, currentRoute == screen.route, onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(screen)
@@ -465,7 +458,6 @@ fun FloatingPillTabBar(
 
 @Composable
 private fun FloatingTabPillItem(screen: Screen, selected: Boolean, onClick: () -> Unit, rail: Boolean = false) {
-    val colors = MedZTheme.colors
     Box(
         Modifier.size(48.dp)
             .glassClick(if (rail && selected) Glass.Thumb else Glass.Bare, role = Role.Tab, onClick = onClick)
@@ -473,7 +465,7 @@ private fun FloatingTabPillItem(screen: Screen, selected: Boolean, onClick: () -
             .semantics { this.selected = selected; contentDescription = screen.title },
         contentAlignment = Alignment.Center
     ) {
-        screen.unselectedIcon?.let {
+        screen.icon?.let {
             Icon(it, null, tint = if (selected) Glass.Primary.ink else Color(0xFF414750),
                 modifier = Modifier.size(23.dp))
         }

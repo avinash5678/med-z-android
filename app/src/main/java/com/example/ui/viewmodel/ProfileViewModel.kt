@@ -1,9 +1,16 @@
 package com.example.ui.viewmodel
 
+import android.app.Activity
+import com.google.firebase.auth.AuthCredential
+import com.example.util.FamilyProfileManager
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.UserProfile
 import com.example.data.repository.AuthRepository
+import com.example.data.repository.FirestoreRepository
 import com.example.data.repository.HealthDataRepository
 import com.example.data.repository.HealthStore
 import com.example.data.repository.SharedHealthState
@@ -26,7 +33,8 @@ class ProfileViewModel(
     private val firestoreRepository: HealthDataRepository,
     private val authRepository: AuthRepository,
     private val healthStore: HealthStore,
-    private val appPreferences: AppPreferences
+    private val accountPreferences: AppPreferences,
+    private val familyProfileManager: FamilyProfileManager
 ) : ViewModel() {
 
     val sharedState: StateFlow<SharedHealthState> = healthStore.state
@@ -85,24 +93,43 @@ class ProfileViewModel(
 
     fun buildExportJson(): String = sharedState.value.toExportJson()
 
-    fun deleteAccountAndAllData(onComplete: () -> Unit) {
-        viewModelScope.launch {
-            _controls.value = _controls.value.copy(isDeletingAccount = true, actionError = null)
-            try {
+    val deletionEmail: String?
+        get() = authRepository.currentUser?.takeIf { user ->
+            user.uid == userId && user.providerData.none { it.providerId == "google.com" }
+        }?.email
+
+    suspend fun deleteAccountAndAllData(activity: Activity, emailCredential: AuthCredential?, onComplete: () -> Unit) {
+        if (_controls.value.isDeletingAccount || familyProfileManager.state.value.isViewingDependent) return
+        _controls.value = _controls.value.copy(isDeletingAccount = true, actionError = null)
+        var deletionStarted = false
+        try {
+            val user = authRepository.reauthenticate(activity, userId, emailCredential)
+            withContext(NonCancellable) {
+                check(firestoreRepository is FirestoreRepository) { "Switch to Self first." }
+                deletionStarted = true
                 firestoreRepository.deleteAllUserData()
-                appPreferences.clearAllLocalData()
-                authRepository.signOut(viewModelScope) {
-                    _controls.value = _controls.value.copy(isDeletingAccount = false)
-                    onComplete()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _controls.value = _controls.value.copy(
-                    isDeletingAccount = false,
-                    actionError = e.localizedMessage ?: "Could not delete account data. Please try again."
-                )
+                user.delete().await()
+                familyProfileManager.clearAllFamilyData()
+                accountPreferences.clearAllLocalData()
+                _controls.value = _controls.value.copy(isDeletingAccount = false)
+                onComplete()
             }
+        } catch (e: CancellationException) {
+            _controls.value = _controls.value.copy(isDeletingAccount = false)
+            throw e
+        } catch (e: Exception) {
+            if (emailCredential != null && !deletionStarted) {
+                _controls.value = _controls.value.copy(isDeletingAccount = false)
+                throw e
+            }
+            _controls.value = _controls.value.copy(
+                isDeletingAccount = false,
+                actionError = if (deletionStarted) {
+                    "Deletion was interrupted. Some records may already be gone. Reconnect and retry account deletion."
+                } else {
+                    "Account verification did not finish. No data was deleted. Use the same sign-in method."
+                }
+            )
         }
     }
 

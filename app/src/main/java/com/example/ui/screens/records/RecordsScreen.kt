@@ -1,6 +1,8 @@
 package com.example.ui.screens.records
 
-import com.example.ui.components.glassClick
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import com.example.ui.components.glass
 import com.example.ui.components.ink
 import com.example.ui.components.GlassButton
@@ -18,7 +20,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -55,9 +55,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Medication
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
@@ -77,7 +74,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,30 +92,20 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Appointment
-import com.example.data.model.HealthMetric
 import com.example.data.model.HealthRecord
 import com.example.data.model.Prescription
-import com.example.data.repository.LabReportAnalysisResult
-import com.example.ui.components.AnimatedVitalNumber
-import com.example.ui.components.SparklineCanvas
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ErrorRetryCard
 import com.example.ui.components.Icon3D
 import com.example.ui.components.Icon3DName
-import com.example.ui.components.LabTrendsCard
 import com.example.ui.components.MedZCard
 import com.example.ui.components.PillChip
-import com.example.ui.components.PrescriptionFulfillmentSection
-import com.example.ui.components.ResultsCard
 import com.example.ui.components.RoundIconButton
-import com.example.ui.components.SegmentedMetricStrip
 import com.example.ui.components.SkeletonBox
-import com.example.ui.components.SourceBadge
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
@@ -127,12 +113,7 @@ import com.example.ui.viewmodel.AppointmentPrefill
 import com.example.ui.viewmodel.RecordsViewModel
 import com.example.ui.viewmodel.VaultFilterHelper
 import com.example.util.AppPreferences
-import com.example.util.ClinicalEvaluator
 import com.example.util.EmergencyQrHelper
-import com.example.util.IndianPharmacy
-import com.example.util.LabBiomarkerAnalyzer
-import com.example.util.PrescriptionExtrasCodec
-import com.example.util.StoredPrescriptionExtras
 import com.example.util.SymptomJournalParser
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -149,14 +130,7 @@ fun RecordsScreen(
     viewModel: RecordsViewModel,
     onNavigateToScan: () -> Unit = {},
     onNavigateToAssistant: () -> Unit = {},
-    onNavigateToEcg: () -> Unit = {},
-    onNavigateToLabsAndDoctors: () -> Unit = {},
-    onNavigateToDrugLabGuides: () -> Unit = {},
     onNavigateToPrescriptionHistory: () -> Unit = {},
-    onBookLabTests: (List<String>) -> Unit = {},
-    openAddRecordSignal: Int = 0,
-    onAddRecordSignalConsumed: () -> Unit = {},
-    topRightProfileAction: @Composable () -> Unit = {},
     appPreferences: AppPreferences? = null,
     modifier: Modifier = Modifier
 ) {
@@ -175,16 +149,10 @@ fun RecordsScreen(
     var prefillDraft by remember { mutableStateOf<AppointmentPrefill?>(null) }
     val pendingPrefill by viewModel.pendingAppointmentPrefill.collectAsState()
 
-    LaunchedEffect(openAddRecordSignal) {
-        if (openAddRecordSignal > 0) {
-            addRecordDefaultCategory = "Lab"
-            showAddRecordSheet = true
-            onAddRecordSignalConsumed()
-        }
-    }
-
     LaunchedEffect(pendingPrefill) {
         val incoming = pendingPrefill ?: return@LaunchedEffect
+        viewModel.setCategoryFilter("All")
+        viewModel.setSearchQuery("")
         editingAppointment = null
         prefillDraft = incoming
         showBookAppointmentSheet = true
@@ -192,7 +160,7 @@ fun RecordsScreen(
     }
 
     val upcomingAppointments = state.upcomingAppointments
-    val vaultPrescriptions = state.activePrescriptions.ifEmpty { state.prescriptions }
+    val vaultPrescriptions = state.prescriptions
 
     // Filtered using 150ms debounced query to ensure zero keystroke lag
     val filteredRecords = remember(state.records, controls.selectedCategory, controls.debouncedQuery) {
@@ -210,12 +178,6 @@ fun RecordsScreen(
         )
     }
 
-    // Real biomarker trend series extracted strictly from saved records (zero fabricated data)
-    val biomarkerSeries = remember(state.records) {
-        LabBiomarkerAnalyzer.extractSeries(state.records)
-    }
-
-    val latestHrMetric = state.latestHeartRateMetric
     val isPrescriptionsFilter = controls.selectedCategory == "Prescriptions"
 
     Column(
@@ -239,11 +201,11 @@ fun RecordsScreen(
                 else "Lab"
                 showAddRecordSheet = true
             },
-            topRightProfileAction = topRightProfileAction
         )
 
         // 2. Smooth 60fps Scrollable Body
         LazyColumn(
+            state = remember { LazyListState() },
             modifier = Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
@@ -303,49 +265,16 @@ fun RecordsScreen(
                     SkeletonBox(modifier = Modifier.fillMaxWidth().height(132.dp), cornerRadius = VaultCardCorner)
                 }
             } else {
-                // Top Doctor Visit Brief CTA & Quick Vault Hub (shown on "All")
+                // Doctor Visit Brief
                 if (controls.selectedCategory == "All") {
                     item(key = "doctor_visit_brief_banner", contentType = "action_banner") {
                         DoctorVisitBriefBanner(
                             onClick = { showVisitBriefSheet = true }
                         )
                     }
-
-                    item(key = "quick_vault_hub", contentType = "hub_strip") {
-                        QuickVaultHubRow(
-                            onNavigateToLabsAndDoctors = onNavigateToLabsAndDoctors,
-                            onNavigateToDrugLabGuides = onNavigateToDrugLabGuides,
-                            onNavigateToScan = onNavigateToScan
-                        )
-                    }
                 }
 
-                // Lab Trends Section (shown on "All" and "Lab Reports")
-                if (controls.selectedCategory == "All" || controls.selectedCategory == "Lab Reports") {
-                    item(key = "lab_trends", contentType = "lab_trends") {
-                        LabTrendsCard(
-                            seriesList = biomarkerSeries,
-                            onAddLabReportClick = {
-                                addRecordDefaultCategory = "Lab"
-                                showAddRecordSheet = true
-                            }
-                        )
-                    }
-                }
-
-                // Diagnostics & Appointments (shown on "All" when not actively filtering by text)
                 if (controls.selectedCategory == "All" && controls.debouncedQuery.isBlank()) {
-                    item(key = "diagnostics_pair", contentType = "diagnostics") {
-                        DiagnosticsSnapshotPair(
-                            latestHrMetric = latestHrMetric,
-                            allMetrics = state.metrics,
-                            reportedStress = remember(appSettings?.symptomLogs) {
-                                SymptomJournalParser.latestStress(appSettings?.symptomLogs.orEmpty())
-                            },
-                            onOpenEcg = onNavigateToEcg
-                        )
-                    }
-
                     item(key = "appointments_header", contentType = "section_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -418,7 +347,7 @@ fun RecordsScreen(
                     }
                 }
 
-                // Saved Prescriptions Section (Buy Medicines & Book Advised Lab Tests)
+                // Saved prescriptions
                 if ((controls.selectedCategory == "All" || isPrescriptionsFilter) && filteredPrescriptions.isNotEmpty()) {
                     item(key = "prescriptions_header", contentType = "section_header") {
                         Row(
@@ -437,7 +366,7 @@ fun RecordsScreen(
                                 onClick = onNavigateToPrescriptionHistory,
                                 modifier = Modifier.testTag("vault_view_all_rx_button")
                             ) {
-                                Text("Rx Vault", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
+                                Text("Meds", color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -448,17 +377,9 @@ fun RecordsScreen(
                         key = { "vault_rx_${it.id.ifBlank { it.hashCode() }}" },
                         contentType = { "prescription_card" }
                     ) { rx ->
-                        val cachedExtras = appSettings?.prescriptionExtrasCache?.get(rx.id)
-                        SavedPrescriptionVaultCard(
-                            rx = rx,
-                            cachedExtras = cachedExtras,
-                            preferredPharmacy = appSettings?.preferredPharmacy ?: IndianPharmacy.TATA_1MG,
-                            onSelectPharmacy = { pharmacy -> appPreferences?.setPreferredPharmacy(pharmacy) },
-                            onManageClick = onNavigateToPrescriptionHistory,
-                            onBookLabTests = onBookLabTests
-                        )
+                        SavedPrescriptionVaultCard(rx, onNavigateToPrescriptionHistory)
                     }
-                } else if (isPrescriptionsFilter && filteredPrescriptions.isEmpty()) {
+                } else if (isPrescriptionsFilter && filteredPrescriptions.isEmpty() && filteredRecords.isEmpty()) {
                     item(key = "prescriptions_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             title = if (controls.debouncedQuery.isNotBlank()) "No matching prescriptions" else "No saved prescriptions yet",
@@ -471,7 +392,7 @@ fun RecordsScreen(
                 }
 
                 // Clinical Documents Section (hidden only when viewing Prescriptions-only filter and no matching docs)
-                if (!isPrescriptionsFilter) {
+                if (!isPrescriptionsFilter || filteredRecords.isNotEmpty()) {
                     item(key = "documents_header", contentType = "section_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -552,35 +473,7 @@ fun RecordsScreen(
     }
 
     if (showAddRecordSheet) {
-        AddRecordBottomSheet(
-            initialCategory = addRecordDefaultCategory,
-            isSaving = controls.isSaving,
-            isExtractingLab = controls.isExtractingLab,
-            extractionError = controls.actionError,
-            onDismiss = {
-                viewModel.clearError()
-                showAddRecordSheet = false
-            },
-            onOpenScanner = {
-                viewModel.clearError()
-                showAddRecordSheet = false
-                onNavigateToScan()
-            },
-            onExtractLabBitmap = { bitmap, onExtracted ->
-                viewModel.extractLabReportFromBitmap(bitmap, onExtracted)
-            },
-            onSave = { title, category, date, doctorOrLab, keyFindings, notes ->
-                viewModel.addHealthRecord(
-                    title = title,
-                    category = category,
-                    date = date,
-                    doctorOrLab = doctorOrLab,
-                    notes = notes,
-                    keyFindings = keyFindings,
-                    onSuccess = { showAddRecordSheet = false }
-                )
-            }
-        )
+        RecordEditor(viewModel, addRecordDefaultCategory, onNavigateToScan) { showAddRecordSheet = false }
     }
 
     if (showBookAppointmentSheet) {
@@ -668,7 +561,6 @@ private fun VaultStickyHeader(
     onSelectCategory: (String) -> Unit,
     onScheduleVisitClick: () -> Unit,
     onAddRecordClick: () -> Unit,
-    topRightProfileAction: @Composable () -> Unit
 ) {
     val colors = MedZTheme.colors
     val categoryRowState = rememberLazyListState()
@@ -683,7 +575,6 @@ private fun VaultStickyHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -693,11 +584,9 @@ private fun VaultStickyHeader(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Vault",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = colors.inkPrimary
-                )
+                Box(Modifier.weight(1f)) {
+                    VaultSearchBar(initialQuery = initialSearchQuery, onQueryChange = onSearchQueryChange)
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -715,14 +604,8 @@ private fun VaultStickyHeader(
                         variant = Glass.Primary,
                         modifier = Modifier.testTag("records_add_record_button")
                     )
-                    topRightProfileAction()
                 }
             }
-
-            VaultSearchBar(
-                initialQuery = initialSearchQuery,
-                onQueryChange = onSearchQueryChange
-            )
 
             LazyRow(
                 modifier = Modifier.glass(Glass.Track).padding(3.dp),
@@ -886,89 +769,11 @@ private fun DoctorVisitBriefBanner(onClick: () -> Unit) {
 }
 
 @Composable
-private fun QuickVaultHubRow(
-    onNavigateToLabsAndDoctors: () -> Unit,
-    onNavigateToDrugLabGuides: () -> Unit,
-    onNavigateToScan: () -> Unit
-) {
-    val rowState = rememberLazyListState()
-    val snapFling = rememberSnapFlingBehavior(lazyListState = rowState)
-
-    LazyRow(
-        state = rowState,
-        flingBehavior = snapFling,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            QuickHubPill(
-                label = "Labs & Doctors",
-                icon = Icons.Outlined.Biotech,
-                testTag = "vault_labs_doctors_button",
-                onClick = onNavigateToLabsAndDoctors
-            )
-        }
-        item {
-            QuickHubPill(
-                label = "Drug & Lab Guides",
-                icon = Icons.Outlined.Medication,
-                testTag = "vault_drug_guides_button",
-                onClick = onNavigateToDrugLabGuides
-            )
-        }
-        item {
-            QuickHubPill(
-                label = "Scan Rx",
-                icon = Icons.Outlined.DocumentScanner,
-                testTag = "vault_scan_rx_button",
-                onClick = onNavigateToScan
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickHubPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    Row(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .glassClick(Glass.Clear, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 9.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = colors.inkPrimary
-        )
-    }
-}
-
-@Composable
 private fun SavedPrescriptionVaultCard(
     rx: Prescription,
-    cachedExtras: StoredPrescriptionExtras?,
-    preferredPharmacy: IndianPharmacy,
-    onSelectPharmacy: (IndianPharmacy) -> Unit,
-    onManageClick: () -> Unit,
-    onBookLabTests: (List<String>) -> Unit
+    onManageClick: () -> Unit
 ) {
     val colors = MedZTheme.colors
-    val resolvedMeds = remember(rx, cachedExtras) {
-        PrescriptionExtrasCodec.resolveMedications(rx, cachedExtras)
-    }
-    val resolvedLabs = remember(rx, cachedExtras) {
-        PrescriptionExtrasCodec.resolveRecommendedLabTests(rx, cachedExtras)
-    }
 
     MedZCard(
         modifier = Modifier
@@ -1007,15 +812,7 @@ private fun SavedPrescriptionVaultCard(
                 }
             }
 
-            if (resolvedMeds.isNotEmpty() || resolvedLabs.isNotEmpty()) {
-                PrescriptionFulfillmentSection(
-                    medications = resolvedMeds,
-                    recommendedLabTests = resolvedLabs,
-                    preferredPharmacy = preferredPharmacy,
-                    onSelectPharmacy = onSelectPharmacy,
-                    onBookLabTests = onBookLabTests
-                )
-            } else if (!rx.medicationsSummary.isNullOrBlank()) {
+            if (!rx.medicationsSummary.isNullOrBlank()) {
                 Text(
                     text = rx.medicationsSummary,
                     style = MaterialTheme.typography.bodySmall,
@@ -1068,194 +865,6 @@ private fun SwipeableRecordRow(
         HealthRecordCard(
             record = record,
             onShare = onShare
-        )
-    }
-}
-
-@Composable
-private fun DiagnosticsSnapshotPair(
-    latestHrMetric: HealthMetric?,
-    allMetrics: List<HealthMetric>,
-    reportedStress: String,
-    onOpenEcg: () -> Unit
-) {
-    val colors = MedZTheme.colors
-    val iconCircle = Color.White
-    val latestHr = latestHrMetric?.heartRate
-    val updatedLabel = remember(latestHrMetric) {
-        latestHrMetric?.let { ClinicalEvaluator.relativeTimeLabel(it) }?.takeIf { it.isNotBlank() }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MedZCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = colors.bentoSky,
-            cornerRadius = VaultCardCorner,
-            onClick = onOpenEcg
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(iconCircle),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MonitorHeart,
-                                contentDescription = "Heartbeat",
-                                tint = colors.inkPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Heartbeat",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.inkPrimary
-                            )
-                            if (updatedLabel != null) {
-                                Text(
-                                    text = "Updated $updatedLabel",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = colors.inkSecondary
-                                )
-                            }
-                        }
-                    }
-                    if (latestHr != null) {
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(MedZRadii.chip))
-                                    .background(iconCircle)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "$latestHr bpm",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.inkPrimary
-                                )
-                            }
-                            SourceBadge(
-                                label = latestHrMetric.shortSourceLabel,
-                                containerColor = iconCircle.copy(alpha = 0.85f),
-                                contentColor = colors.inkSecondary
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(verticalAlignment = Alignment.Bottom) {
-                    if (latestHr != null) {
-                        AnimatedVitalNumber(
-                            targetValue = latestHr,
-                            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                            color = colors.inkPrimary
-                        )
-                    } else {
-                        Text(
-                            text = "—",
-                            style = MaterialTheme.typography.displayMedium,
-                            color = colors.inkPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (latestHr != null) "bpm" else "No data yet",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val pulse = remember(allMetrics) {
-                    allMetrics.sortedBy { it.effectiveRecordedAtMs }.mapNotNull { it.heartRate?.toFloat() }
-                }
-                Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
-                    if (pulse.size >= 2) SparklineCanvas(pulse, colors.signal, Modifier.fillMaxSize())
-                    else Text(if (pulse.isEmpty()) "No pulse recording yet — connect BLE watch or log manually" else "Log another reading to see the trend.")
-                }
-            }
-        }
-
-        val intervals = remember(allMetrics) {
-            allMetrics.sortedByDescending { it.effectiveRecordedAtMs }.asSequence()
-                .flatMap { it.measuredIntervals.asReversed() }.take(4).toList()
-        }
-        val latestRr = intervals.firstOrNull()
-        val recentRrSegments = intervals.mapIndexed { idx, ms -> "$ms ms" to (idx == 0) }
-
-        MedZCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = colors.bentoMint,
-            cornerRadius = VaultCardCorner
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(iconCircle),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FavoriteBorder,
-                            contentDescription = "R-R interval",
-                            tint = colors.inkPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = latestRr?.toString() ?: "—",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold,
-                                color = colors.inkPrimary
-                            )
-                            if (latestRr != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "ms",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkSecondary,
-                                    modifier = Modifier.padding(bottom = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = if (latestRr != null) "Latest measured R-R interval" else "Connect a watch that reports R-R intervals",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkSecondary
-                        )
-                    }
-                }
-                if (recentRrSegments.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    SegmentedMetricStrip(recentRrSegments, inactiveColor = colors.inkPrimary.copy(alpha = 0.16f))
-                }
-            }
-        }
-        val variability = remember(allMetrics) { ClinicalEvaluator.computeHrvSdnnMs(allMetrics) }
-        ResultsCard(
-            summary = variability?.let { "R-R variability (SDNN) · $it ms" } ?: "Need 3+ BLE logs with R-R intervals.",
-            stress = reportedStress
         )
     }
 }
@@ -1368,6 +977,7 @@ private fun HealthRecordCard(
     record: HealthRecord,
     onShare: () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
     val colors = MedZTheme.colors
     val badgeBg = when (record.category.lowercase()) {
         "lab", "lab reports" -> colors.bentoSky
@@ -1386,6 +996,7 @@ private fun HealthRecordCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("record_card_${record.id}"),
+        onClick = { expanded = !expanded },
         containerColor = colors.cardSurface,
         cornerRadius = VaultCardCorner
     ) {
@@ -1415,7 +1026,7 @@ private fun HealthRecordCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = colors.inkPrimary,
-                        maxLines = 1,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -1426,10 +1037,15 @@ private fun HealthRecordCard(
                         ).joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.inkSecondary,
-                        maxLines = 1,
+                        maxLines = if (expanded) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                RoundIconButton(
+                    icon = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse record" else "View record",
+                    onClick = { expanded = !expanded }
+                )
                 RoundIconButton(
                     icon = Icons.Outlined.Share,
                     contentDescription = "Share record",
@@ -1437,7 +1053,7 @@ private fun HealthRecordCard(
                     size = 38.dp
                 )
             }
-            if (!record.keyFindings.isNullOrBlank()) {
+            if (expanded && !record.keyFindings.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -1453,7 +1069,7 @@ private fun HealthRecordCard(
                     )
                 }
             }
-            if (!record.notes.isNullOrBlank()) {
+            if (expanded && !record.notes.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = record.notes,
@@ -1467,16 +1083,20 @@ private fun HealthRecordCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddRecordBottomSheet(
+internal fun RecordEditor(
+    viewModel: RecordsViewModel,
     initialCategory: String = "Lab",
-    isSaving: Boolean,
-    isExtractingLab: Boolean,
-    extractionError: String? = null,
-    onDismiss: () -> Unit,
-    onOpenScanner: () -> Unit,
-    onExtractLabBitmap: (Bitmap, (LabReportAnalysisResult) -> Unit) -> Unit,
-    onSave: (String, String, String, String?, String?, String?) -> Unit
+    onOpenScanner: (() -> Unit)? = null,
+    onClose: () -> Unit
 ) {
+    val controls by viewModel.controls.collectAsState()
+    val isExtractingLab = controls.isExtractingLab
+    val isSaving = controls.isSaving
+    val labReport = onOpenScanner == null
+    val onDismiss = {
+        viewModel.clearError()
+        onClose()
+    }
     val colors = MedZTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1495,7 +1115,7 @@ private fun AddRecordBottomSheet(
     ) { uri ->
         if (uri != null) {
             attachedUri = uri
-            if (title.isBlank()) title = "Uploaded Medical Report"
+            decodeError = null
         }
     }
 
@@ -1512,16 +1132,16 @@ private fun AddRecordBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Add Health Record",
+                text = if (labReport) "Review Lab Report" else "Add Health Record",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassButton(
+                if (!labReport) GlassButton(
                     variant = Glass.Clear,
-                    onClick = onOpenScanner,
+                    onClick = { onDismiss(); onOpenScanner?.invoke() },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -1547,7 +1167,7 @@ private fun AddRecordBottomSheet(
                 }
             }
 
-            if (attachedUri != null) {
+            if (labReport && attachedUri != null) {
                 GlassButton(
                     variant = Glass.Sky,
                     onClick = {
@@ -1559,7 +1179,7 @@ private fun AddRecordBottomSheet(
                                 decodeError = "Could not load selected image. Try another photo or enter values manually."
                                 return@launch
                             }
-                            onExtractLabBitmap(bmp) { extracted ->
+                            viewModel.extractLabReportFromBitmap(bmp) { extracted ->
                                 selectedCategory = "Lab"
                                 if (extracted.reportTitle.isNotBlank()) title = extracted.reportTitle
                                 if (extracted.labName.isNotBlank()) doctorOrLab = extracted.labName
@@ -1587,7 +1207,7 @@ private fun AddRecordBottomSheet(
                 }
             }
 
-            val inlineErr = decodeError ?: extractionError
+            val inlineErr = decodeError ?: controls.actionError
             if (!inlineErr.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1603,7 +1223,11 @@ private fun AddRecordBottomSheet(
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (labReport || attachedUri != null) {
+                Text("Check and edit every value before saving. Only the confirmed text is stored.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+            }
+            if (!labReport) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(listOf("Lab", "Imaging", "Vaccine", "General")) { cat ->
                     PillChip(
                         label = cat,
@@ -1660,16 +1284,13 @@ private fun AddRecordBottomSheet(
 
             GlassButton(
                 onClick = {
-                    val finalNotes = buildString {
-                        if (notes.isNotBlank()) append(notes.trim())
-                        if (attachedUri != null) {
-                            if (isNotEmpty()) append("\n")
-                            append("Attached document image selected on device.")
-                        }
-                    }
-                    onSave(title.trim(), selectedCategory, date.trim(), doctorOrLab, keyFindings, finalNotes)
+                    viewModel.addHealthRecord(
+                        title = title.trim(), category = selectedCategory, date = date.trim(),
+                        doctorOrLab = doctorOrLab, keyFindings = keyFindings, notes = notes.trim(),
+                        onSuccess = onDismiss
+                    )
                 },
-                enabled = title.isNotBlank() && date.isNotBlank() && !isSaving,
+                enabled = title.isNotBlank() && date.isNotBlank() && !isSaving && !isExtractingLab,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -1677,7 +1298,7 @@ private fun AddRecordBottomSheet(
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Glass.Primary.ink, strokeWidth = 2.dp)
                 } else {
-                    Text("Save Record", fontWeight = FontWeight.Bold)
+                    Text(if (labReport) "Confirm & Save Report" else "Save Record", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1891,6 +1512,20 @@ private fun DoctorVisitBriefBottomSheet(
                     modifier = Modifier.testTag("doctor_visit_brief_preview_text")
                 )
             }
+            GlassButton(
+                variant = Glass.Clear,
+                onClick = {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    val clip = android.content.ClipData.newPlainText("Med Z visit brief", briefText)
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        clip.description.extras = android.os.PersistableBundle().apply {
+                            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                    }
+                    clipboard.setPrimaryClip(clip)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Copy plain text") }
             GlassButton(
                 variant = Glass.Clear,
                 onClick = { EmergencyQrHelper.printVisitBrief(context, briefText) },

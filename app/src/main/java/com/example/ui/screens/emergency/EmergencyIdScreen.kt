@@ -1,5 +1,11 @@
 package com.example.ui.screens.emergency
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import com.example.ui.components.ink
 import com.example.ui.components.glassClick
 import com.example.ui.components.glass
@@ -93,6 +99,23 @@ fun EmergencyIdScreen(
 
     val qrPayload = remember(data) {
         EmergencyIdSerializer.buildQrPlainTextPayload(data)
+    }
+    val scope = rememberCoroutineScope()
+    val saveSvg = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/svg+xml")) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException()
+                    output.bufferedWriter().use {
+                        it.write(EmergencyQrHelper.emergencyCardSvg(qrPayload))
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                Toast.makeText(context, "Could not write the QR card", Toast.LENGTH_SHORT).show()
+            } catch (e: SecurityException) {
+                Toast.makeText(context, "Choose a writable destination", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     val qrBitmap = remember(qrPayload) {
         EmergencyQrHelper.createQrBitmap(qrPayload, sizePx = 560)
@@ -467,6 +490,12 @@ fun EmergencyIdScreen(
                             Text("Print Wallet Card", fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    GlassButton(
+                        variant = Glass.Clear,
+                        onClick = { saveSvg.launch("medz-emergency.svg") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save QR Card as SVG") }
 
                     GlassButton(
                         variant = Glass.Clear,

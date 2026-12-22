@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 sealed interface AuthUiState {
     data object Idle : AuthUiState
@@ -32,23 +31,8 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
         )
 
     init {
-        checkInitialAuth()
-    }
-
-    private fun checkInitialAuth() {
         val user = authRepository.currentUser
-        if (user != null) {
-            _uiState.value = AuthUiState.Authenticated(user)
-        } else {
-            viewModelScope.launch {
-                val autoSignedIn = authRepository.attemptAutoSignIn()
-                if (autoSignedIn && authRepository.currentUser != null) {
-                    _uiState.value = AuthUiState.Authenticated(authRepository.currentUser!!)
-                } else {
-                    _uiState.value = AuthUiState.Unauthenticated()
-                }
-            }
-        }
+        _uiState.value = if (user == null) AuthUiState.Unauthenticated() else AuthUiState.Authenticated(user)
     }
 
     fun signInWithGoogle(activity: Activity) {

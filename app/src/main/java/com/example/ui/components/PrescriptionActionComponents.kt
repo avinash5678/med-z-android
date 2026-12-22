@@ -372,7 +372,7 @@ fun RecommendedLabTestsCard(
                             .testTag("book_all_lab_tests_button")
                     ) {
                         Text(
-                            text = "Book All Tests",
+                            text = "Book Lab Tests",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = colors.inkPrimary
@@ -428,7 +428,7 @@ fun RecommendedLabTestsCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Book Appointment",
+                            text = if (labTests.size == 1) "Book Lab Tests" else "Book Test",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -445,7 +445,6 @@ fun PrescriptionFulfillmentSection(
     medications: List<MedicationItem>,
     recommendedLabTests: List<RecommendedLabTest>,
     preferredPharmacy: IndianPharmacy,
-    onSelectPharmacy: (IndianPharmacy) -> Unit,
     onBookLabTests: (List<String>) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -455,10 +454,6 @@ fun PrescriptionFulfillmentSection(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (medications.isNotEmpty()) {
-            PreferredPharmacySelector(
-                selectedPharmacy = preferredPharmacy,
-                onSelectPharmacy = onSelectPharmacy
-            )
             medications.forEachIndexed { idx, med ->
                 MedicineBuyCard(
                     medicine = med,
