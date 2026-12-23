@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -123,35 +124,40 @@ internal fun MedicineEditor(
     val editing = active.any { it.id == original.id }
     val duplicate = active.hasSameMedicine(item)
     var removing by remember { mutableStateOf(false) }
+    BackHandler(enabled = !removing, onBack = close)
     if (removing) {
         AlertDialog(onDismissRequest = { removing = false }, title = { Text("Remove from daily schedule?") },
             text = { Text("Reminders for ${item.displayTitle} will stop. Saved prescriptions stay in your records.") },
             confirmButton = { TextButton(onClick = { prefs.removeScheduledMedication(item.id); close() }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } })
-        return
     }
-    AlertDialog(onDismissRequest = close,
-        title = { Text(if (editing) "Edit medicine" else "Add medicine") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(Modifier.fillMaxSize().imePadding(), color = MedZTheme.colors.cardSurface) {
+        Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (editing) "Edit medicine" else "Add medicine", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = close) { Text("Cancel") }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(item.name, { item = item.copy(name = it) }, label = { Text("Medicine and strength") },
-                    singleLine = true, enabled = !editing, modifier = Modifier.testTag("medicine_name"))
+                    singleLine = true, enabled = !editing, modifier = Modifier.fillMaxWidth().testTag("medicine_name"))
                 if (duplicate) Text("Already scheduled. Edit the existing medicine instead.", color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(item.dosage, { item = item.copy(dosage = it) }, label = { Text("Dose as prescribed") })
-                OutlinedTextField(item.instructions, { item = item.copy(instructions = it) }, label = { Text("Instructions") })
+                OutlinedTextField(item.dosage, { item = item.copy(dosage = it) }, label = { Text("Dose as prescribed") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(item.instructions, { item = item.copy(instructions = it) }, label = { Text("Instructions") }, modifier = Modifier.fillMaxWidth())
                 Text("Daily times", fontWeight = FontWeight.Bold)
                 Text("Match your prescription. For non-daily or as-needed medicines, keep the prescription in the vault only.")
                 DoseTimes(item) { item = it }
                 if (editing) TextButton(onClick = { removing = true }) { Text("Remove from schedule") }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !duplicate && item.name.isNotBlank() && item.scheduleReady, onClick = {
+            Button(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 52.dp),
+                enabled = !duplicate && item.name.isNotBlank() && item.scheduleReady, onClick = {
                 val clean = item.copy(name = item.name.trim(), dosage = item.dosage.trim(), instructions = item.instructions.trim())
                 if (editing) prefs.updateMedication(clean) else prefs.addScheduledMedications(listOf(clean))
                 close()
             }) { Text("Save schedule") }
-        }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+        }
+    }
 }
 
 @Composable

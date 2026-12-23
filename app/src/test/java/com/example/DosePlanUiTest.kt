@@ -57,10 +57,10 @@ class DosePlanUiTest {
             MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
                 var editing by remember { mutableStateOf(false) }
                 val active = listOf(item)
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (editing) MedicineEditor(item, active, prefs) { editing = false }
+                else Column(Modifier.verticalScroll(rememberScrollState())) {
                     DailyPlan(active, prefs, null) { editing = true }
                 }
-                if (editing) MedicineEditor(item, active, prefs) { editing = false }
             }
         }
         rule.onNodeWithText("Edit").performScrollTo().performClick()

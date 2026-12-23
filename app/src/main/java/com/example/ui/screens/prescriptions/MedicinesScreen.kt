@@ -79,7 +79,10 @@ fun MedicinesScreen(
     var selectedFilter by remember { mutableStateOf("Active") }
     val active = state.activeSchedule(appSettings.scheduledMedications)
     var editor by remember { mutableStateOf<ScheduledMedication?>(null) }
-    editor?.let { MedicineEditor(it, active, appPreferences) { editor = null } }
+    editor?.let {
+        MedicineEditor(it, active, appPreferences) { editor = null }
+        return
+    }
 
     val filteredList = when (selectedFilter) {
         "Active" -> prescriptions.filter { it.status == "active" }
