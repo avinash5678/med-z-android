@@ -9,6 +9,8 @@ import com.example.ui.screens.smartwatch.watchBpm
 import com.example.ui.screens.smartwatch.watchSteps
 import com.example.wearables.BleConnectionStatus
 import com.example.wearables.BleUiState
+import com.example.wearables.DiscoveredBleWatch
+import com.example.wearables.withAdvertisement
 import com.example.wearables.BleHeartRateParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +20,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartwatchUnitTest {
+    @Test
+    fun scanKeepsNearbyDevicesAndCombinesPacketsByAddress() {
+        val other = DiscoveredBleWatch("Band", "A", -42, false)
+        val watch = DiscoveredBleWatch("Band", "B", -62, false)
+        val results = listOf(other).withAdvertisement(watch)
+            .withAdvertisement(watch.copy(name = "", advertisesHeartRate = true))
+            .withAdvertisement(watch.copy(rssi = -59))
+        assertEquals(listOf(watch.copy(rssi = -59, advertisesHeartRate = true), other), results)
+    }
+
     @Test
     fun measuredIntervalsAndBatteryRequireCompletePackets() {
         val parser = BleHeartRateParser

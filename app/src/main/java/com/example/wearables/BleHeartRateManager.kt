@@ -12,7 +12,6 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -20,7 +19,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,8 +27,23 @@ import kotlinx.coroutines.flow.asStateFlow
 data class DiscoveredBleWatch(
     val name: String,
     val address: String,
-    val rssi: Int
+    val rssi: Int,
+    val advertisesHeartRate: Boolean
 )
+
+internal fun List<DiscoveredBleWatch>.withAdvertisement(device: DiscoveredBleWatch): List<DiscoveredBleWatch> {
+    val index = indexOfFirst { it.address == device.address }
+    val previous = getOrNull(index)
+    val updated = device.copy(
+        name = device.name.ifBlank { previous?.name.orEmpty() },
+        advertisesHeartRate = device.advertisesHeartRate || previous?.advertisesHeartRate == true
+    )
+    if (updated == previous) return this
+    return toMutableList().apply {
+        if (index < 0) add(updated) else set(index, updated)
+        if (previous?.advertisesHeartRate != updated.advertisesHeartRate) sortByDescending { it.advertisesHeartRate }
+    }
+}
 
 enum class BleConnectionStatus {
     DISCONNECTED,
@@ -44,6 +57,8 @@ data class BleUiState(
     val isBluetoothEnabled: Boolean = false,
     val hasPermissions: Boolean = false,
     val isScanning: Boolean = false,
+    val scanSummary: String? = null,
+    val scanDeadlineMs: Long = 0,
     val discoveredDevices: List<DiscoveredBleWatch> = emptyList(),
     val connectionStatus: BleConnectionStatus = BleConnectionStatus.DISCONNECTED,
     val connectedDeviceName: String? = null,
@@ -129,6 +144,8 @@ class BleHeartRateManager(
         stopScan()
         _state.value = _state.value.copy(
             isScanning = true,
+            scanSummary = null,
+            scanDeadlineMs = android.os.SystemClock.elapsedRealtime() + SCAN_DURATION_MS,
             discoveredDevices = emptyList(),
             errorMessage = null
         )
@@ -137,53 +154,43 @@ class BleHeartRateManager(
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
                 val device = result?.device ?: return
                 val address = device.address ?: return
-                val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
-                    ?: result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
-                    ?: "Heart Rate Watch"
-                val watch = DiscoveredBleWatch(name = name, address = address, rssi = result.rssi)
-
+                val record = result.scanRecord
+                val name = record?.deviceName ?: runCatching { device.name }.getOrNull().orEmpty()
+                val heart = record?.serviceUuids?.any { it.uuid == BleHeartRateParser.HEART_RATE_SERVICE_UUID } == true
+                val deviceInfo = DiscoveredBleWatch(name, address, result.rssi, heart)
                 mainHandler.post {
-                    val existing = _state.value.discoveredDevices.toMutableList()
-                    val idx = existing.indexOfFirst { it.address == address }
-                    if (idx >= 0) existing[idx] = watch else existing.add(watch)
-                    existing.sortByDescending { it.rssi }
-                    _state.value = _state.value.copy(discoveredDevices = existing)
+                    if (scanCallback !== this) return@post
+                    val state = _state.value
+                    _state.value = state.copy(discoveredDevices = state.discoveredDevices.withAdvertisement(deviceInfo))
                 }
             }
 
             override fun onScanFailed(errorCode: Int) {
                 mainHandler.post {
-                    _state.value = _state.value.copy(
-                        isScanning = false,
-                        errorMessage = "BLE scan failed (code $errorCode). Try again."
-                    )
+                    if (scanCallback !== this) return@post
+                    stopScan()
+                    _state.value = _state.value.copy(scanSummary = "Scan failed ($errorCode). Wait a moment and retry.")
                 }
             }
         }
         scanCallback = callback
-
-        val filter = ScanFilter.Builder()
-            .setServiceUuid(ParcelUuid(BleHeartRateParser.HEART_RATE_SERVICE_UUID))
-            .build()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
 
         runCatching {
-            scanner.startScan(listOf(filter), settings, callback)
-            val stopRunnable = Runnable { stopScan() }
+            scanner.startScan(null, settings, callback)
+            val stopRunnable = Runnable { stopScan(completed = true) }
             stopScanRunnable = stopRunnable
             mainHandler.postDelayed(stopRunnable, SCAN_DURATION_MS)
         }.onFailure {
-            _state.value = _state.value.copy(
-                isScanning = false,
-                errorMessage = "Unable to start BLE scan. Ensure Bluetooth is enabled."
-            )
+            stopScan()
+            _state.value = _state.value.copy(scanSummary = "Could not start scan. Check Bluetooth and permissions.")
         }
     }
 
     @SuppressLint("MissingPermission")
-    fun stopScan() {
+    fun stopScan(completed: Boolean = false) {
         stopScanRunnable?.let { mainHandler.removeCallbacks(it) }
         stopScanRunnable = null
         val cb = scanCallback
@@ -192,7 +199,8 @@ class BleHeartRateManager(
             runCatching { bluetoothAdapter?.bluetoothLeScanner?.stopScan(cb) }
         }
         if (_state.value.isScanning) {
-            _state.value = _state.value.copy(isScanning = false)
+            _state.value = _state.value.copy(isScanning = false,
+                scanSummary = if (completed) "Scan complete" else "Scan stopped")
         }
     }
 
@@ -209,6 +217,7 @@ class BleHeartRateManager(
             return
         }
         stopScan()
+        _state.value = _state.value.copy(discoveredDevices = emptyList(), scanSummary = null)
         disconnect()
 
         val device: BluetoothDevice = try {

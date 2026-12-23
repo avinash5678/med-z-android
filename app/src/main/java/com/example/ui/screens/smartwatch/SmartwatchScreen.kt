@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.automirrored.outlined.BluetoothSearching
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Watch
@@ -496,7 +495,13 @@ fun SmartwatchScreen(
                                         color = colors.inkPrimary
                                     )
                                     Text(
-                                        text = if (bleState.isScanning) "Scanning…" else "Live Heart Rate Profile (0x180D)",
+                                        text = when {
+                                            bleState.isScanning -> "Scanning nearby devices"
+                                            bleState.connectionStatus == BleConnectionStatus.STREAMING -> "Receiving live heart rate"
+                                            isBleConnected -> "Connected · Waiting for heart rate"
+                                            bleState.connectionStatus == BleConnectionStatus.CONNECTING -> "Connecting…"
+                                            else -> bleState.scanSummary ?: "No watch connected"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.inkSecondary
                                     )
@@ -524,7 +529,7 @@ fun SmartwatchScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "BLE can report heart rate, R-R intervals and battery. Phone health data syncs only to Self.",
+                                text = "Wake your watch and keep it close. Enable heart rate broadcasting if available. Only devices advertising heart rate can connect directly.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.inkSecondary
                             )
@@ -642,7 +647,14 @@ fun SmartwatchScreen(
                                         strokeWidth = 2.dp
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Scanning... (Tap to stop)", fontWeight = FontWeight.Bold)
+                                    val deadline = bleState.scanDeadlineMs
+                                    val seconds by androidx.compose.runtime.produceState(0L, deadline) {
+                                        do {
+                                            value = (deadline - android.os.SystemClock.elapsedRealtime() + 999).coerceAtLeast(0L) / 1000
+                                            kotlinx.coroutines.delay(1000)
+                                        } while (value > 0)
+                                    }
+                                    Text("Stop scan · ${seconds}s", fontWeight = FontWeight.Bold)
                                 } else {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.BluetoothSearching,
@@ -651,62 +663,41 @@ fun SmartwatchScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (bleState.hasPermissions) "Scan for Watches" else "Grant Bluetooth & Scan",
+                                        text = when {
+                                            !bleState.hasPermissions -> "Grant Bluetooth & Scan"
+                                            bleState.scanSummary != null -> "Scan again"
+                                            else -> "Scan for Watches"
+                                        },
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
 
-                        // Discovered BLE Watches
-                        if (bleState.discoveredDevices.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Nearby Heart-Rate Devices",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.inkSecondary
-                                )
-                                bleState.discoveredDevices.forEach { watch ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .glassClick(Glass.Clear) { viewModel.connectBleWatch(watch.address, watch.name) }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.FavoriteBorder,
-                                                contentDescription = null,
-                                                tint = colors.accent,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
-                                                Text(
-                                                    text = watch.name,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = colors.inkPrimary
-                                                )
-                                                Text(
-                                                    text = "Signal ${watch.rssi} dBm",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.inkSecondary
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = "Pair",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.accent
-                                        )
+                        if (bleState.isScanning || bleState.scanSummary != null) {
+                            val devices = bleState.discoveredDevices
+                            val ready = devices.count { it.advertisesHeartRate }
+                            Text("Nearby devices · ${devices.size}   /   Heart rate · $ready",
+                                style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
+                            if (!bleState.isScanning && ready == 0) {
+                                Text(if (devices.isEmpty()) "No devices found. Check Bluetooth and nearby device permissions, then scan again."
+                                    else "No heart rate broadcast found. Check your watch app for Health Connect sharing, then sync in Med-Z.",
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+                            }
+                            devices.forEach { watch ->
+                                val action = if (watch.advertisesHeartRate) Modifier.glassClick(Glass.Clear) {
+                                    viewModel.connectBleWatch(watch.address, watch.name.ifBlank { "Heart rate sensor" })
+                                } else Modifier
+                                Row(Modifier.fillMaxWidth().then(action).heightIn(min = 48.dp).padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(watch.name.ifBlank { "Unnamed device" }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                                        Text(if (watch.advertisesHeartRate) "Heart rate · ${watch.rssi} dBm" else "Heart rate not advertised",
+                                            style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary)
                                     }
+                                    if (watch.advertisesHeartRate) Text("Connect", color = colors.accent,
+                                        style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
