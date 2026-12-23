@@ -147,6 +147,27 @@ class NavigationViewportTest {
         rule.runOnIdle { check(checks == 1 && sends == 0) }
     }
 
+    @Test
+    @Config(qualifiers = "w487dp-h1060dp-port-mdpi")
+    fun dashboardUsesTallViewport() {
+        launch()
+        tag("home_heart_hero_stage").assertIsDisplayed()
+        checkDock("home_screen_list")
+        val last = bounds("bento_medical_vault")
+        val gap = bounds("home_screen_list").bottom - last.bottom
+        check(gap in 8f..24f) { "Gap below shortcuts: $gap" }
+        check(last.top == bounds("bento_labs_&_doctors").top)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-port-mdpi")
+    fun dashboardScrollsOnCompactPhone() {
+        launch()
+        tag("home_heart_hero_stage").assertIsDisplayed()
+        tag("bento_medical_vault").performScrollTo().assertIsDisplayed()
+        checkDock("home_screen_list")
+    }
+
     @Test fun homeLinksAndTabClearance() {
         launch()
         checkDock("home_screen_list")
