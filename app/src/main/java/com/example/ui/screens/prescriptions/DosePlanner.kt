@@ -228,10 +228,19 @@ internal fun DailyPlan(items: List<ScheduledMedication>, prefs: AppPreferences, 
         val med = dose.medicine
         val slot = dose.slot
         val status = statuses[dose]
+        val previous = DoseSlot.entries.filter {
+            it != slot && prefs.getDoseLogStatus(med.id, it) == DoseLogStatus.TAKEN
+        }.joinToString { previousSlot -> prefs.loggedTime(med.id, previousSlot) ?: previousSlot.label }
         AlertDialog(onDismissRequest = { selected = null },
             title = { Text(if (status == null) "Already taken this dose?" else "Clear this entry?") },
-            text = { Text("${med.displayTitle} · ${med.timeLabel(slot)}\n" +
-                if (status == null) "Only confirm if you already took this dose." else "Correct the log only if this entry is wrong. Clearing it does not mean another dose is due.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${med.displayTitle} · ${med.timeLabel(slot)}", fontWeight = FontWeight.Bold)
+                    if (previous.isNotEmpty()) Text("Other doses logged today: $previous.")
+                    Text(if (status == null) "Only confirm if you already took this dose."
+                        else "Clear only an incorrect entry. This does not mean another dose is due.")
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     if (day == doseDay() && prefs.getDoseLogStatus(med.id, slot) == status)

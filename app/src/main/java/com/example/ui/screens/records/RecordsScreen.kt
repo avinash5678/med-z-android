@@ -389,7 +389,6 @@ fun RecordsScreen(
                         EmptyStateCard(
                             title = if (controls.debouncedQuery.isNotBlank()) "No matching prescriptions" else "No saved prescriptions yet",
                             subtitle = "Tap + above to scan a prescription, then review the medicines and lab tests.",
-
                             showIllustration = false
                         )
                     }
@@ -1087,7 +1086,8 @@ internal fun RecordEditor(
     onClose: () -> Unit
 ) {
     val controls by viewModel.controls.collectAsState()
-    val isExtractingLab = controls.isExtractingLab
+    var decoding by remember { mutableStateOf(false) }
+    val isExtractingLab = controls.isExtractingLab || decoding
     val isSaving = controls.isSaving
     val onDismiss = {
         viewModel.clearError()
@@ -1146,8 +1146,12 @@ internal fun RecordEditor(
             }
 
             if (labReport) {
-                Text("Choose a photo to extract results with AI, or enter the values below. Only the text you save goes into the vault.",
+                Text("Choose a photo for AI extraction or type the results below. The vault saves only the reviewed text.",
                     style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                attachedUri?.let { uri ->
+                    coil.compose.AsyncImage(model = uri, contentDescription = "Selected lab report",
+                        modifier = Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(14.dp)))
+                }
                 GlassButton(
                     variant = Glass.Clear,
                     enabled = !isExtractingLab && !isSaving,
@@ -1166,7 +1170,8 @@ internal fun RecordEditor(
                         val uri = attachedUri ?: return@GlassButton
                         decodeError = null
                         scope.launch {
-                            val bmp = loadScaledBitmap(context, uri)
+                            decoding = true
+                            val bmp = try { loadScaledBitmap(context, uri) } finally { decoding = false }
                             if (bmp == null) {
                                 decodeError = "Could not load selected image. Try another photo or enter values manually."
                                 return@launch

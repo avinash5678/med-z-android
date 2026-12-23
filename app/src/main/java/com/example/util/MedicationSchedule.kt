@@ -63,7 +63,7 @@ object MedicationScheduleParser {
 
     fun parseSlots(frequency: String, timing: String = "", extraText: String = ""): List<DoseSlot> {
         val combined = "$frequency $timing $extraText".lowercase()
-        if (Regex("""\b(prn|as needed|if needed|weekly|monthly|alternate days?|every other day|qod|sos|qid|q6h)\b""").containsMatchIn(combined)) return emptyList()
+        if (Regex("""\b(prn|as needed|if needed|weekly|monthly|alternate days?|every other day|qod|sos|qid|q6h|four times|4 times|4x|every 6)\b""").containsMatchIn(combined)) return emptyList()
         val explicit = mutableSetOf<DoseSlot>()
 
         // Explicit time-of-day cues

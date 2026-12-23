@@ -168,7 +168,7 @@ fun MedicinesScreen(
                     resolvedLabTests = resolvedLabs,
                     preferredPharmacy = appSettings.preferredPharmacy,
                     onBookLabTests = onBookLabTests,
-                    hasSchedule = appSettings.scheduledMedications.any { it.prescriptionId == prescription.id },
+                    hasSchedule = active.any { it.prescriptionId == prescription.id },
                     adherencePercent = adherencePct,
                     allergyConflicts = conflicts,
                     scheduledNames = active.map { it.name },

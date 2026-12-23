@@ -1038,6 +1038,7 @@ fun ScanPrescriptionScreen(
                                         modifier = Modifier.testTag("scan_dose_schedule_editor"))
                                 }
                                 if (includePlan) {
+                                    DoseAlertSwitch(checkNotNull(appPreferences))
                                     Text("Review the suggested slots against your prescription. Set daily times and a last day where applicable. Deselect all slots to leave a medicine out.")
                                     scheduleDrafts.forEachIndexed { idx, draft ->
                                         Text(draft.displayTitle, fontWeight = FontWeight.Bold)
@@ -1097,12 +1098,12 @@ internal fun buildSyncedSchedule(
     if (editedMeds.isEmpty()) return emptyList()
     return editedMeds.map { med ->
         val displayName = listOf(med.name, med.strength).filter { it.isNotBlank() }.joinToString(" ")
-        val instructions = listOf(med.frequency, med.timing, med.duration).filter { it.isNotBlank() }.joinToString(" • ")
+        val instructions = listOf(med.frequency, med.timing, med.duration, med.instructions).filter { it.isNotBlank() }.joinToString(" • ")
         ScheduledMedication(
             name = displayName,
             dosage = med.dosage,
             instructions = instructions,
-            slots = MedicationScheduleParser.parseSlots(med.frequency, med.timing)
+            slots = MedicationScheduleParser.parseSlots(med.frequency, med.timing, med.instructions)
         )
     }
 }
