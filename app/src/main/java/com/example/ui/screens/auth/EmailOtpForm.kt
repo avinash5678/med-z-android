@@ -1,6 +1,7 @@
 package com.example.ui.screens.auth
 
 import android.os.SystemClock
+import com.google.firebase.functions.FirebaseFunctionsException.Code
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,15 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal fun emailErrorMessage(code: Code?) = when (code) {
+    Code.RESOURCE_EXHAUSTED -> "Too many requests. Try again later."
+    Code.INVALID_ARGUMENT -> "Check your email address."
+    Code.PERMISSION_DENIED -> "Invalid or expired code. Use the latest code or request another."
+    Code.UNAUTHENTICATED -> "App verification failed. Try again with a fresh security check."
+    Code.UNAVAILABLE -> "Email verification is unavailable. Try again later."
+    else -> "Email verification failed. Please try again."
+}
 
 @Composable
 internal fun EmailOtpForm(
@@ -72,14 +82,7 @@ internal fun EmailOtpForm(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? FirebaseFunctionsException)?.code) {
-                    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "Too many requests. Try again later."
-                    FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "Check your email address."
-                    FirebaseFunctionsException.Code.UNAUTHENTICATED -> "Security check failed. Try again with a fresh check."
-                    FirebaseFunctionsException.Code.UNAVAILABLE -> "Email verification is unavailable. Try again later."
-                    FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Invalid or expired code. Use the latest code or request another."
-                    else -> "Could not complete email verification. Check your connection and try again."
-                }
+                error = emailErrorMessage((e as? FirebaseFunctionsException)?.code)
             } finally {
                 busy = false
             }
