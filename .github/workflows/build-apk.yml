@@ -119,7 +119,10 @@ jobs:
         id: build_apk
         shell: bash
         run: |
-          gradle :app:assembleDebug :app:testDebugUnitTest --tests 'com.example.DosePlan*' --tests 'com.example.NavigationViewportTest.dashboard*' --stacktrace --no-daemon
+          gradle :app:assembleDebug :app:testDebugUnitTest --tests 'com.example.DosePlan*' --tests 'com.example.NavigationViewportTest.dashboard*' --tests 'com.example.SmartwatchUnitTest' --stacktrace --no-daemon
+      - name: Show viewport assertion failures
+        if: failure()
+        run: grep -oE 'Gap below shortcuts. [0-9.]+|Failed to [^&<"]{1,120}' app/build/test-results/testDebugUnitTest/TEST-com.example.NavigationViewportTest.xml || true
 
       - name: Verify debug APK
         shell: bash

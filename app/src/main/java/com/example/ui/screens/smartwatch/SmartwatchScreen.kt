@@ -37,9 +37,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,7 +52,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,7 +76,16 @@ import com.example.ui.components.Icon3DName
 import com.example.ui.components.MedZCard
 import com.example.ui.components.MedZSegmentedControl
 import com.example.ui.components.RoundIconButton
-import com.example.ui.components.SourceBadge
+import com.example.data.model.MetricSource
+import com.example.ui.components.TrendMetricType
+import com.example.ui.components.VitalsTrendSeriesBuilder
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import kotlin.math.roundToInt
 import com.example.ui.theme.MedZRadii
 import com.example.ui.theme.MedZTheme
 import com.example.ui.viewmodel.SmartwatchViewModel
@@ -151,7 +157,14 @@ fun SmartwatchScreen(
         bleState.connectionStatus == BleConnectionStatus.STREAMING
     val isAnyRealConnected = hcStatus.hasAnyForegroundReadPermission || isBleConnected
     val watch = remember(viewModel) { WatchPreview() }
-    val latestHrMetric = sharedHealthState.latestHeartRateMetric
+    val readings = remember(sharedHealthState.metrics, settings.watchSyncHeartRate, hcStatus.hasHeartRatePermission) {
+        sharedHealthState.metrics.filter {
+            settings.watchSyncHeartRate && (it.heartRate ?: 0) > 0 &&
+                (it.source == MetricSource.BLE_WATCH ||
+                    (hcStatus.hasHeartRatePermission && it.source == MetricSource.HEALTH_CONNECT))
+        }
+    }
+    val latestHrMetric = remember(readings) { readings.maxByOrNull { it.effectiveRecordedAtMs } }
     val steps = if (hcStatus.hasStepsPermission && settings.watchSyncSteps) todaySteps(sharedHealthState.metrics) else null
     val lastSyncLabel = remember(settings.watchLastSyncMs) {
         if (settings.watchLastSyncMs > 0L) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(settings.watchLastSyncMs)) else "Never synced"
@@ -174,29 +187,12 @@ fun SmartwatchScreen(
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary
             )
-            if (uiState.isSyncing) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(colors.iconButtonBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = colors.accent,
-                        strokeWidth = 2.dp
-                    )
-                }
-            } else {
-                RoundIconButton(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = "Sync smartwatch now",
-                    onClick = { viewModel.syncNow() },
-                    variant = Glass.Primary,
-                    modifier = Modifier.testTag("smartwatch_sync_top_button")
-                )
-            }
+            if (viewModel.canUseHealthConnect) {
+                RoundIconButton(Icons.Outlined.Settings, "Sync schedule", {
+                    // Schedule sits immediately before metric controls and the privacy note.
+                    scope.launch { list.animateScrollToItem((list.layoutInfo.totalItemsCount - 3).coerceAtLeast(0)) }
+                })
+            } else Spacer(Modifier.width(48.dp))
         }
         LazyColumn(
             state = list,
@@ -207,24 +203,6 @@ fun SmartwatchScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = TabBottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
-            // 2. Editorial Headline
-            item {
-                Column {
-                    Text(
-                        text = "Tracking your heart",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.inkPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Manage heart rate and daily steps from Health Connect or a Bluetooth LE watch.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary
-                    )
-                }
-            }
 
             // Inline status / error banners
             val bannerError = uiState.errorMessage ?: bleState.errorMessage
@@ -287,70 +265,34 @@ fun SmartwatchScreen(
             }
 
             item(key = "wearable") {
-                val liveBpm = ble.watchBpm
-                val source = if (liveBpm != null) "BLE Live" else latestHrMetric?.let { "Last · " + it.shortSourceLabel }
-                val bpm = liveBpm ?: latestHrMetric?.heartRate
-                Row(Modifier.fillMaxWidth().testTag("smartwatch_hero_card"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MedZCard(Modifier.weight(0.36f), containerColor = colors.bentoMint) {
-                        Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceEvenly) {
-                            Icon3D(Icon3DName.BLUETOOTH_LE, Modifier.size(34.dp))
-                            Text(if (isAnyRealConnected) "Connected" else "Offline",
-                                style = MaterialTheme.typography.titleSmall)
-                            Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(MedZRadii.tile))
-                                .padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                for ((label, linked) in listOf("Health" to hcStatus.hasAnyForegroundReadPermission, "BLE" to isBleConnected)) {
-                                    Text(label, style = MaterialTheme.typography.labelSmall)
-                                    Box(Modifier.fillMaxWidth().height(6.dp).background(
-                                        if (linked) colors.statusGood else colors.divider, CircleShape))
-                                }
+                val live = ble.watchBpm.takeIf { settings.watchSyncHeartRate }
+                val device = bleState.connectedDeviceName ?: if (hcStatus.hasAnyForegroundReadPermission)
+                    "Health Connect" else settings.pairedBleName ?: "Your watch"
+                MedZCard(Modifier.fillMaxWidth().testTag("smartwatch_hero_card"), containerColor = colors.bentoButter) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).background(if (isBleConnected) colors.statusGood else colors.inkMuted, CircleShape))
+                            Spacer(Modifier.width(8.dp))
+                            Text(device, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                                color = colors.inkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(when {
+                                isBleConnected -> "Connected"
+                                hcStatus.hasAnyForegroundReadPermission -> "Linked"
+                                else -> "Offline"
+                            }, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                WatchModel(watch, if (settings.watchSyncHeartRate) ble else bleState, isAnyRealConnected, steps)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                WatchStat("Heart rate", (live ?: latestHrMetric?.heartRate)?.let { "$it bpm" } ?: "—",
+                                    if (live != null) "Live · Bluetooth" else latestHrMetric?.let { "Last · " + it.shortSourceLabel })
+                                WatchStat("Steps today", steps?.toString() ?: "—", null)
                             }
                         }
-                    }
-                    MedZCard(Modifier.weight(0.64f), containerColor = colors.cardNeutral) {
-                        Column(Modifier.fillMaxWidth().heightIn(min = 190.dp).padding(16.dp),
-                            verticalArrangement = Arrangement.SpaceBetween) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                WatchThumbnail(watch, ble, steps)
-                                Spacer(Modifier.width(6.dp))
-                                Text(bleState.connectedDeviceName ?: if (hcStatus.hasAnyForegroundReadPermission)
-                                    "Health Connect" else settings.pairedBleName ?: "No device",
-                                    style = MaterialTheme.typography.titleSmall)
-                            }
-                            Text("Heart rate", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(bpm?.toString() ?: "—", style = MaterialTheme.typography.displayMedium)
-                                Text(" bpm", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (source != null) SourceBadge(label = source)
-                            Text("Steps today · " + (steps ?: "—"),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-
-            item(key = "customize") {
-                MedZCard(Modifier.fillMaxWidth(), containerColor = colors.bentoSky) {
-                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        key(viewModel) { WatchModel(watch, ble, isAnyRealConnected, steps) }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Customize your device", style = MaterialTheme.typography.headlineSmall)
-                            if (viewModel.canUseHealthConnect) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                RoundIconButton(Icons.Outlined.Sync, "Sync now", {
-                                    if (!uiState.isSyncing) viewModel.syncNow()
-                                })
-                                RoundIconButton(Icons.Outlined.Settings, "Sync schedule", {
-                                    scope.launch {
-                                        val index = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "customize" }
-                                        // The connect button and both source cards precede the schedule.
-                                        if (index != null) list.animateScrollToItem(index.index + 4)
-                                    }
-                                })
-                            }
+                        if (isBleConnected && ble.batteryPercent != null) {
+                            Text("Battery · ${ble.batteryPercent}%", style = MaterialTheme.typography.labelMedium, color = colors.inkPrimary)
                         }
                     }
                 }
@@ -362,7 +304,7 @@ fun SmartwatchScreen(
                         if (hcStatus.hasAnyForegroundReadPermission) viewModel.syncNow()
                         else scope.launch {
                             val index = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "connect" }
-                            if (index != null) list.animateScrollToItem(index.index + 1)
+                            if (index != null) list.animateScrollToItem(index.index + 2)
                         }
                     },
                     enabled = !uiState.isSyncing,
@@ -375,11 +317,15 @@ fun SmartwatchScreen(
                         uiState.isSyncing -> "Syncing…"
                         hcStatus.hasAnyForegroundReadPermission -> "Sync Now"
                         isBleConnected -> "Manage connections"
-                        else -> "Connect   ›››"
+                        else -> "Connect a device"
                     }, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.weight(1f))
                     Icon3D(Icon3DName.BLUETOOTH_LE, Modifier.size(44.dp))
                 }
+            }
+
+            item(key = "watch_activity") {
+                WatchActivity(readings)
             }
 
             if (!viewModel.canUseHealthConnect) {
@@ -1087,5 +1033,70 @@ private fun MetricToggleRow(
             colors = SwitchDefaults.colors(checkedTrackColor = colors.accent),
             modifier = Modifier.testTag(testTag)
         )
+    }
+}
+
+@Composable
+private fun WatchStat(label: String, value: String, source: String?) {
+    val colors = MedZTheme.colors
+    Column(Modifier.fillMaxWidth().background(colors.cardNeutral, RoundedCornerShape(MedZRadii.tile)).padding(12.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = colors.inkPrimary, fontWeight = FontWeight.Bold)
+        source?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary) }
+    }
+}
+
+@Composable
+internal fun WatchActivity(readings: List<com.example.data.model.HealthMetric>) {
+    val colors = MedZTheme.colors
+    var days by rememberSaveable { mutableStateOf(7) }
+    val today = watchClock("yyyy-MM-dd")
+    val series = remember(readings, days, today) {
+        VitalsTrendSeriesBuilder.buildDailySeries(readings, emptyList(), days, TrendMetricType.HEART_RATE)
+    }
+    val peak = series.mapNotNull { it.value }.maxOrNull()
+    MedZCard(Modifier.fillMaxWidth().testTag("watch_activity"), containerColor = colors.cardNeutral) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Daily heart rate", style = MaterialTheme.typography.titleMedium,
+                color = colors.inkPrimary, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().selectableGroup().background(colors.iconButtonBg, CircleShape)) {
+                for (range in listOf(7, 30)) {
+                    val selected = days == range
+                    Box(Modifier.weight(1f).clip(CircleShape)
+                        .background(if (selected) colors.inkPrimary else Color.Transparent)
+                        .selectable(selected, role = Role.Tab, onClick = { days = range })
+                        .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                        Text("$range days", style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.cardNeutral else colors.inkPrimary)
+                    }
+                }
+            }
+            if (peak == null) {
+                Text("No saved watch readings in the last $days days.", style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary)
+            } else {
+                Text("Daily averages · bpm", style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+                Row(Modifier.fillMaxWidth().height(108.dp), verticalAlignment = Alignment.Bottom) {
+                    for (point in series) {
+                        val value = point.value
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (days == 7 && value != null) Text(value.roundToInt().toString(),
+                                style = MaterialTheme.typography.labelSmall, color = colors.inkPrimary)
+                            Box(Modifier.fillMaxWidth(if (days == 7) .4f else .6f)
+                                .height(if (value == null) 2.dp else 78.dp * (value / peak))
+                                .background(if (value == null) colors.divider else colors.accent, CircleShape)
+                                .semantics { contentDescription = point.dateKey + (value?.let { ", ${it.roundToInt()} bpm" } ?: ", no reading") })
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for ((i, point) in series.withIndex()) {
+                        if (days == 7 || i == 0 || i == days - 1)
+                            Text(if (days == 7) point.shortLabel else point.dateKey,
+                                style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary)
+                    }
+                }
+            }
+        }
     }
 }

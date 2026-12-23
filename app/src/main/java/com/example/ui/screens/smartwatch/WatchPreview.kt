@@ -50,7 +50,7 @@ internal fun List<HealthMetric>.watchSteps(today: String): Int? = asSequence()
     .maxByOrNull { it.effectiveRecordedAtMs }?.steps
 
 @Composable
-private fun watchClock(pattern: String): String {
+internal fun watchClock(pattern: String): String {
     val text by produceState("") {
         while (true) {
             value = SimpleDateFormat(pattern, Locale.US).format(Date())
@@ -80,23 +80,16 @@ internal class WatchPreview {
 }
 
 @Composable
-private fun Standby(preview: WatchPreview, ble: BleUiState, steps: Int?, small: Boolean = false) {
+private fun Standby(preview: WatchPreview, ble: BleUiState, steps: Int?) {
     val rotation by animateFloatAsState(preview.turn * 35f, label = "watchTurn")
     val time = watchClock("HH:mm")
     val face = if (ble.isScanning) "◎" else (ble.watchBpm ?: steps)?.toString() ?: time
     Box(Modifier.fillMaxSize().graphicsLayer { rotationY = rotation }, contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.medz_watch), null, Modifier.fillMaxSize())
-        Text(face, color = Color(0xFFB5C2D5), fontSize = if (small) 5.sp else 14.sp,
+        Text(face, color = Color(0xFFB5C2D5), fontSize = 14.sp,
             fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.offset(x = if (small) (-3).dp else (-9).dp, y = if (small) (-1).dp else (-3).dp)
+            modifier = Modifier.offset(x = (-9).dp, y = (-3).dp)
                 .graphicsLayer { rotationZ = -12f })
-    }
-}
-
-@Composable
-internal fun WatchThumbnail(preview: WatchPreview, ble: BleUiState, steps: Int?) {
-    Box(Modifier.size(44.dp, 53.dp).then(preview.drag)) {
-        Standby(preview, ble, steps, small = true)
     }
 }
 
@@ -111,7 +104,7 @@ internal fun WatchModel(preview: WatchPreview, ble: BleUiState, connected: Boole
         host.isHardwareAccelerated && (Build.VERSION.SDK_INT < 26 || WebView.getCurrentWebViewPackage() != null)
     }
     var visible by remember { mutableStateOf(false) }
-    Box(Modifier.size(125.dp, 150.dp).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
+    Box(Modifier.size(160.dp, 192.dp).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
         var ready by remember(state) { mutableStateOf(false) }
         if (supported && state == Lifecycle.State.RESUMED) {
             var web by remember { mutableStateOf<WebView?>(null) }

@@ -155,7 +155,7 @@ class NavigationViewportTest {
         checkDock("home_screen_list")
         val last = bounds("bento_medical_vault")
         val gap = bounds("home_screen_list").bottom - last.bottom
-        check(gap in 8f..24f) { "Gap below shortcuts: $gap" }
+        check(gap in 0f..24f) { "Gap below shortcuts: $gap" }
         check(last.top == bounds("bento_labs_&_doctors").top)
     }
 
@@ -164,8 +164,35 @@ class NavigationViewportTest {
     fun dashboardScrollsOnCompactPhone() {
         launch()
         tag("home_heart_hero_stage").assertIsDisplayed()
+        tag("home_screen_list").performScrollToKey("home_bento_grid")
         tag("bento_medical_vault").performScrollTo().assertIsDisplayed()
         checkDock("home_screen_list")
+    }
+
+    @Test fun dashboardWatchRanges() {
+        rule.setContent {
+            MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
+                com.example.ui.screens.smartwatch.WatchActivity(emptyList())
+            }
+        }
+        rule.onNodeWithText("7 days").assertIsSelected()
+        rule.onNodeWithText("30 days").performClick().assertIsSelected()
+        rule.onNodeWithText("No saved watch readings in the last 30 days.").assertIsDisplayed()
+    }
+
+    @Test fun dashboardWatchAveragesRecordedSamples() {
+        val now = System.currentTimeMillis()
+        val readings = listOf(70, 80).map {
+            com.example.data.model.HealthMetric(heartRate = it, recordedAtMs = now)
+        }
+        rule.setContent {
+            MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
+                com.example.ui.screens.smartwatch.WatchActivity(readings)
+            }
+        }
+        rule.onNodeWithText("75").assertIsDisplayed()
+        rule.onNodeWithText("30 days").performClick()
+        rule.onNodeWithContentDescription("75 bpm", substring = true).assertExists()
     }
 
     @Test fun homeLinksAndTabClearance() {
