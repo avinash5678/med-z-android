@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.data.repository.AuthRepository
 import com.example.ui.navigation.MedZNavHost
 import com.example.ui.screens.auth.SignInScreen
+import com.example.ui.screens.auth.VerifyEmailScreen
 import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemePreferences
@@ -31,6 +32,7 @@ import com.example.util.configureAppCheck
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.tasks.await
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,6 +95,8 @@ fun MedZAppRoot(
         return
     }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var restoredUid by remember { mutableStateOf(auth.currentUser?.uid) }
+    var verified by remember { mutableStateOf(auth.currentUser?.isEmailVerified == true) }
     val context = LocalContext.current
     val authRepository = remember(context) { AuthRepository(context) }
     val authViewModel = remember(authRepository) { AuthViewModel(authRepository) }
@@ -101,6 +105,8 @@ fun MedZAppRoot(
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { fa ->
             currentUser = fa.currentUser
+            if (fa.currentUser?.uid != restoredUid) restoredUid = null
+            verified = fa.currentUser?.isEmailVerified == true
         }
         auth.addAuthStateListener(listener)
         onDispose {
@@ -112,10 +118,22 @@ fun MedZAppRoot(
         SignInScreen(
             authState = authUiState,
             onEmailSignIn = authRepository::signInWithEmail,
+            onPassword = authRepository::passwordAction,
             onSignInClick = { activity ->
                 authViewModel.signInWithGoogle(activity)
             }
         )
+    } else if (!verified) {
+        val user = currentUser!!
+        key(user.uid) {
+            VerifyEmailScreen(
+                email = user.email.orEmpty(),
+                restored = restoredUid == user.uid,
+                send = { user.sendEmailVerification().await() },
+                refresh = { authRepository.refreshVerification(user).also { if (it) verified = true } },
+                logout = { authViewModel.signOut() }
+            )
+        }
     } else {
         val uid = currentUser!!.uid
         key(uid) {

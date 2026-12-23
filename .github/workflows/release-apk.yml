@@ -1,0 +1,69 @@
+name: Signed Android APK
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test OTP protection offline with mocked services
+        working-directory: functions
+        run: npm ci --ignore-scripts --omit=dev && npm test
+      - name: Configure Android and Firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+          printf '%s' "${GOOGLE_SERVICES_JSON:?}" > app/google-services.json
+          jq -e 'any(.client[]; .client_info.android_client_info.package_name == "com.aistudio.medz.health" and .client_info.mobilesdk_app_id == "1:844310003022:android:baac282bf0d01808b3b21f")' app/google-services.json >/dev/null
+      - name: Test and lint
+        run: bash gradlew :app:testDebugUnitTest :app:lintRelease -PdirectApk=true
+      - name: Build signed release APK
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${STORE_PASSWORD:?}" "${KEY_PASSWORD:?}"
+          umask 077
+          export KEYSTORE_PATH="$RUNNER_TEMP/direct-release.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          printf '%s' "${UPLOAD_KEYSTORE_BASE64:?}" | base64 --decode > "$KEYSTORE_PATH"
+          bash gradlew :app:assembleRelease -PdirectApk=true --no-configuration-cache --no-daemon
+      - name: Verify APK signature and pinned release certificate
+        env:
+          APK_CERT_SHA256: ${{ vars.APK_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          info=$("$tools/apksigner" verify --print-certs "$apk")
+          expected=$(printf '%s' "${APK_CERT_SHA256:?}" | tr -d ':' | tr 'A-F' 'a-f')
+          actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$info")
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          if grep -qi 'CN=Android Debug' <<< "$info"; then exit 1; fi
+          manifest=$("$tools/aapt" dump badging "$apk")
+          grep -q "^package: name='com.aistudio.medz.health'" <<< "$manifest"
+          if grep -q '^application-debuggable' <<< "$manifest"; then exit 1; fi
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: med-z-signed-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

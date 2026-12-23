@@ -17,6 +17,7 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
+    buildConfigField("boolean", "DIRECT_APK", providers.gradleProperty("directApk").orNull.toBoolean().toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

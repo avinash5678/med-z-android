@@ -38,6 +38,7 @@ internal fun EmailOtpForm(
     var code by remember { mutableStateOf("") }
     var challenge by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var pendingCheck by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var remaining by remember { mutableIntStateOf(0) }
     val email = address.trim()
@@ -52,19 +53,20 @@ internal fun EmailOtpForm(
         } while (remaining > 0)
     }
 
-    fun submit(resend: Boolean = false) {
+    fun submit(verifying: Boolean, proof: String) {
         if (busy) return
+        pendingCheck = null
         val id = challenge
         busy = true
         error = null
         scope.launch {
             try {
-                if (id == null || resend) {
-                    challenge = EmailOtp.send(email)
+                if (!verifying) {
+                    challenge = EmailOtp.send(email, proof)
                     code = ""
                     remaining = 60
                 } else {
-                    onVerify(EmailOtp.verify(email, id, code))
+                    onVerify(EmailOtp.verify(email, checkNotNull(id), code, proof))
                     onDismiss()
                 }
             } catch (e: CancellationException) {
@@ -73,6 +75,8 @@ internal fun EmailOtpForm(
                 error = when ((e as? FirebaseFunctionsException)?.code) {
                     FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "Too many requests. Try again later."
                     FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "Check your email address."
+                    FirebaseFunctionsException.Code.UNAUTHENTICATED -> "Security check failed. Try again with a fresh check."
+                    FirebaseFunctionsException.Code.UNAVAILABLE -> "Email verification is unavailable. Try again later."
                     FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Invalid or expired code. Use the latest code or request another."
                     else -> "Could not complete email verification. Check your connection and try again."
                 }
@@ -89,6 +93,15 @@ internal fun EmailOtpForm(
         ) {
             Text(if (accountEmail == null) "Sign in with email" else "Verify account deletion",
                 style = MaterialTheme.typography.titleLarge)
+            val verifying = pendingCheck
+            if (verifying != null) {
+                TurnstileChallenge(
+                    verifying = verifying,
+                    onCancel = { pendingCheck = null; error = it },
+                    onProof = { submit(verifying, it) }
+                )
+                return@Column
+            }
             if (accountEmail == null && !sent) {
                 Text("Enter your email to receive a six-digit sign-in code.")
                 OutlinedTextField(
@@ -112,7 +125,7 @@ internal fun EmailOtpForm(
                     enabled = !busy,
                     singleLine = true
                 )
-                TextButton(enabled = !busy && remaining == 0, onClick = { submit(resend = true) }) {
+                TextButton(enabled = !busy && remaining == 0, onClick = { pendingCheck = false }) {
                     Text(if (remaining > 0) "Resend in ${remaining}s" else "Resend code")
                 }
             }
@@ -120,7 +133,7 @@ internal fun EmailOtpForm(
             GlassButton(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy && if (sent) code.length == 6 else EmailOtp.validAddress(email),
-                onClick = { submit() }
+                onClick = { pendingCheck = sent }
             ) {
                 Text(when {
                     busy -> "Please wait…"

@@ -15,6 +15,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.example.ui.navigation.MedZNavHost
 import com.example.ui.navigation.Screen
 import com.example.ui.screens.auth.SignInScreen
+import com.example.ui.screens.auth.VerifyEmailScreen
+import com.example.ui.screens.auth.allowedChallengeUrl
 import com.example.ui.viewmodel.AuthUiState
 import com.example.ui.theme.MedZVisualTheme
 import com.example.ui.theme.MyApplicationTheme
@@ -59,11 +61,25 @@ class NavigationViewportTest {
         check(bounds(list).bottom <= bounds("med_z_bottom_navigation").top)
     }
 
+    @Test fun turnstileAllowsOnlyHostedPageAndCloudflareFrames() {
+        val page = "https://auth.med-z.store/challenge?action=otp_send"
+        val script = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+        check(allowedChallengeUrl(Uri.parse(page), page, true))
+        check(allowedChallengeUrl(Uri.parse(script), page, false))
+        check(!allowedChallengeUrl(Uri.parse(script), page, true))
+        check(!allowedChallengeUrl(Uri.parse(page + "&redirect=1"), page, true))
+        for (url in listOf("http://challenges.cloudflare.com", "https://challenges.cloudflare.com.example",
+            "https://challenges.cloudflare.com@other.example", "file:///local", "javascript:void(0)")) {
+            check(!allowedChallengeUrl(Uri.parse(url), page, false))
+        }
+    }
+
     @Test fun emailSignInRequiresAnAddressAndCanReturnToGoogle() {
         var googleSelected = false
         rule.setContent {
             MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
-                SignInScreen(AuthUiState.Unauthenticated(), { error("Unexpected email verification") }, { googleSelected = true })
+                SignInScreen(AuthUiState.Unauthenticated(), { error("Unexpected email verification") },
+                    { googleSelected = true }, { _, _, _ -> error("Unexpected password request") })
             }
         }
         tag("email_sign_in_button").performScrollTo()
@@ -76,6 +92,59 @@ class NavigationViewportTest {
         rule.onNodeWithText("Cancel").performClick()
         tag("google_sign_in_button").performScrollTo().performClick()
         rule.runOnIdle { check(googleSelected) }
+    }
+
+    @Test fun passwordCreationAndRecovery() {
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
+                SignInScreen(AuthUiState.Unauthenticated(), {}, {}, { action, email, password ->
+                    check(email == "test@example.org")
+                    if (action.name == "Reset") check(password.isEmpty())
+                    calls.add(action.name)
+                })
+            }
+        }
+        fun tap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+        tag("auth_email").performTextReplacement("test@example.org")
+        tap("Create account")
+        tag("auth_password").performTextReplacement("example123")
+        tap("Create account")
+        rule.onNodeWithText("Passwords don’t match.").assertExists()
+        tag("auth_confirm").performTextReplacement("example123")
+        tap("Create account")
+        tap("Back to sign in")
+        tag("auth_password").performTextReplacement("example123")
+        tap("Sign in")
+        tap("Forgot password?")
+        tap("Send reset link")
+        rule.onNodeWithText("Use another email").assertExists()
+        rule.runOnIdle { check(calls == listOf("Create", "Login", "Reset")) }
+    }
+
+    @Test fun unverifiedUserCanRetryOrSignOut() {
+        var sends = 0
+        var signedOut = false
+        rule.setContent {
+            MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
+                VerifyEmailScreen("test@example.org", { sends++ }, { false }, { signedOut = true })
+            }
+        }
+        rule.onNodeWithText("I’ve verified my email").performScrollTo().performClick()
+        rule.onNodeWithText("Waiting for verification. Open the link and try again.").assertExists()
+        rule.onNodeWithText("Sign out").performScrollTo().performClick()
+        rule.runOnIdle { check(sends == 1 && signedOut) }
+    }
+
+    @Test fun restoredSessionChecksVerificationWithoutSendingMail() {
+        var checks = 0
+        var sends = 0
+        rule.setContent {
+            MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
+                VerifyEmailScreen("test@example.org", { sends++ }, { checks++; true }, {}, restored = true)
+            }
+        }
+        rule.runOnIdle { check(checks == 1 && sends == 0) }
     }
 
     @Test fun homeLinksAndTabClearance() {

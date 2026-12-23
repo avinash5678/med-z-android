@@ -89,6 +89,22 @@ class AuthRepository(context: Context) {
         return GoogleAuthProvider.getCredential(token, null)
     }
 
+    suspend fun passwordAction(action: PasswordAction, email: String, password: String) {
+        check(auth.currentUser == null)
+        when (action) {
+            PasswordAction.Login -> auth.signInWithEmailAndPassword(email, password).await()
+            PasswordAction.Create -> auth.createUserWithEmailAndPassword(email, password).await()
+            PasswordAction.Reset -> auth.sendPasswordResetEmail(email).await()
+        }
+    }
+
+    suspend fun refreshVerification(user: FirebaseUser): Boolean {
+        user.reload().await()
+        if (!user.isEmailVerified || auth.currentUser?.uid != user.uid) return false
+        return user.getIdToken(true).await().claims["email_verified"] == true &&
+            auth.currentUser?.uid == user.uid
+    }
+
     suspend fun signInWithEmail(credential: AuthCredential) {
         check(auth.currentUser == null)
         auth.signInWithCredential(credential).await()
@@ -117,3 +133,5 @@ class AuthRepository(context: Context) {
         }
     }
 }
+
+enum class PasswordAction { Login, Create, Reset }

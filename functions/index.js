@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from "jose";
 import { issue, consume, day, validEmail } from "./otp.js";
+import { challengePage, checkProof } from "./turnstile.js";
 
 const project = "gen-lang-client-0332921346";
 const projectNumber = "844310003022";
@@ -8,11 +9,14 @@ const androidApp = "1:844310003022:android:baac282bf0d01808b3b21f";
 const appKeys = createRemoteJWKSet(new URL("https://firebaseappcheck.googleapis.com/v1/jwks"));
 const authKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 
-async function authenticate(headers, email) {
-  await jwtVerify(headers.get("X-Firebase-AppCheck") || "", appKeys, {
+async function verifyAppCheck(token) {
+  await jwtVerify(token, appKeys, {
     algorithms: ["RS256"], issuer: "https://firebaseappcheck.googleapis.com/" + projectNumber,
     audience: "projects/" + projectNumber, subject: androidApp, requiredClaims: ["exp"]
   });
+}
+
+async function authenticate(headers, email) {
   if (!headers.has("Authorization")) return null;
   const { payload } = await jwtVerify(headers.get("Authorization").replace(/^Bearer /, ""), authKeys, {
     algorithms: ["RS256"], issuer: "https://securetoken.google.com/" + project,
@@ -80,17 +84,28 @@ const error = (http, status) => reply({ error: { status, message: status } }, ht
 
 export default {
   async fetch(request, env) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (request.method === "GET" && path === "/challenge") return challengePage(url, env);
     if (request.method !== "POST" || !["/sendEmailOtp", "/verifyEmailOtp"].includes(path)) {
       return error(404, "NOT_FOUND");
     }
     if (!env.RESEND_API_KEY || !env.EMAIL_OTP_SECRET || !env.FIREBASE_SERVICE_ACCOUNT) {
       return error(503, "UNAVAILABLE");
     }
-    if (Number(request.headers.get("Content-Length") ?? Infinity) > 2048) return error(400, "INVALID_ARGUMENT");
+    const size = Number(request.headers.get("Content-Length"));
+    if (!Number.isInteger(size) || size < 1 || size > 4096) return error(400, "INVALID_ARGUMENT");
     const body = await request.json().catch(() => null);
     if (!validEmail(body?.data?.email)) return error(400, "INVALID_ARGUMENT");
     const email = body.data.email.toLowerCase();
+    try {
+      const status = await checkProof(path, body.data, request.headers, env, verifyAppCheck);
+      if (status === 429) return error(429, "RESOURCE_EXHAUSTED");
+      if (status === 401) return error(401, "UNAUTHENTICATED");
+      if (status !== 200) return error(503, "UNAVAILABLE");
+    } catch {
+      return error(503, "UNAVAILABLE");
+    }
     let uid;
     try {
       uid = await authenticate(request.headers, email);

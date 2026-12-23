@@ -13,15 +13,15 @@ internal object EmailOtp {
     private fun endpoint(action: String) = FirebaseFunctions.getInstance()
         .getHttpsCallableFromUrl(URL("https://auth.med-z.store/$action"))
 
-    suspend fun send(email: String): String {
+    suspend fun send(email: String, proof: String): String {
         val result = endpoint("sendEmailOtp")
-            .call(mapOf("email" to email)).await()
+            .call(mapOf("email" to email, "turnstile" to proof)).await()
         return result.data as String
     }
 
-    suspend fun verify(email: String, challenge: String, code: String): AuthCredential {
+    suspend fun verify(email: String, challenge: String, code: String, proof: String): AuthCredential {
         val result = endpoint("verifyEmailOtp")
-            .call(mapOf("email" to email, "challenge" to challenge, "code" to code)).await()
+            .call(mapOf("email" to email, "challenge" to challenge, "code" to code, "turnstile" to proof)).await()
         return EmailAuthProvider.getCredentialWithLink(email, result.data as String)
     }
 }
