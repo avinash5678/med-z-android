@@ -135,6 +135,7 @@ fun ScanPrescriptionScreen(
     viewModel: PrescriptionViewModel,
     userAllergies: String? = null,
     appPreferences: AppPreferences? = null,
+    activeMedicines: List<ScheduledMedication>? = null,
     onSavedSuccessfully: () -> Unit,
     onBookLabTests: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier
@@ -160,6 +161,7 @@ fun ScanPrescriptionScreen(
                 if (bitmap != null) {
                     selectedBitmap = bitmap
                     selectedPages = listOf(bitmap)
+                    prescriptionTextInput = ""
                     viewModel.analyzeImage(bitmap)
                 } else {
                     showTextInput = true
@@ -194,6 +196,7 @@ fun ScanPrescriptionScreen(
                     selectedBitmap = pages.first()
                     selectedPages = pages
                     selectedPdfLabel = "PDF attached (${pages.size} page${if (pages.size > 1) "s" else ""})"
+                    prescriptionTextInput = ""
                     viewModel.analyzePages(pages)
                 } else {
                     showTextInput = true
@@ -235,11 +238,6 @@ fun ScanPrescriptionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(MedZRadii.card))
-                        .clickable {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
                         .testTag("prescription_upload_card"),
                     shape = RoundedCornerShape(MedZRadii.card),
                     colors = CardDefaults.cardColors(containerColor = colors.cardSurface)
@@ -261,7 +259,7 @@ fun ScanPrescriptionScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = selectedPdfLabel ?: "Tap to choose different photo",
+                                text = selectedPdfLabel ?: "Photo selected",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.accent
                             )
@@ -282,14 +280,14 @@ fun ScanPrescriptionScreen(
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Select Prescription Photo",
+                                text = "Choose a source",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkPrimary
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Supports clinic slips, discharge notes, pharmacy labels, and PDF prescriptions",
+                                text = "A photo or PDF starts AI extraction. You can edit the results.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary,
                                 textAlign = TextAlign.Center
@@ -320,6 +318,7 @@ fun ScanPrescriptionScreen(
                         ) {
                             GlassButton(
                                 variant = Glass.Clear,
+                                enabled = !state.isAnalyzing,
                                 onClick = {
                                     photoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -332,10 +331,11 @@ fun ScanPrescriptionScreen(
                             ) {
                                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Photo")
+                                Text("Gallery")
                             }
                             GlassButton(
                                 variant = Glass.Clear,
+                                enabled = !state.isAnalyzing,
                                 onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -344,7 +344,7 @@ fun ScanPrescriptionScreen(
                             ) {
                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Upload PDF")
+                                Text("PDF")
                             }
                         }
                     }
@@ -391,6 +391,9 @@ fun ScanPrescriptionScreen(
                     GlassButton(
                         onClick = {
                             if (prescriptionTextInput.isNotBlank()) {
+                                selectedPages = emptyList()
+                                selectedBitmap = null
+                                selectedPdfLabel = null
                                 viewModel.analyzeText(prescriptionTextInput)
                             }
                         },
@@ -645,6 +648,12 @@ fun ScanPrescriptionScreen(
                         mutableStateOf(buildSyncedSchedule(currentMedModels))
                     }
 
+                    var includePlan by remember(currentMedModels) { mutableStateOf(false) }
+                    val selectedPlan = scheduleDrafts.filter { it.slots.isNotEmpty() }
+                    val existing = activeMedicines ?: appSettings.scheduledMedications
+                    val duplicatePlan = selectedPlan.any { med ->
+                        selectedPlan.hasSameMedicine(med) || existing.filter { it.activeOn(com.example.util.doseDay()) }.hasSameMedicine(med)
+                    }
                     val allergyConflicts = remember(medsSummaryForCheck, userAllergies) {
                         AllergyConflictChecker.findDetailedConflicts(medsSummaryForCheck, userAllergies)
                     }
@@ -1022,84 +1031,31 @@ fun ScanPrescriptionScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            // Editable Daily Dose Schedule Chips (auto-parsed from frequency/timing)
-                            if (scheduleDrafts.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(colors.iconButtonBg)
-                                        .padding(14.dp)
-                                        .testTag("scan_dose_schedule_editor"),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Schedule,
-                                            contentDescription = "Daily dose schedule",
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Daily Dose Times (Tap to edit)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.inkPrimary
-                                        )
-                                    }
+                            if (scheduleDrafts.isNotEmpty() && appPreferences != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Add to daily schedule", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                    androidx.compose.material3.Switch(checked = includePlan, onCheckedChange = { includePlan = it },
+                                        modifier = Modifier.testTag("scan_dose_schedule_editor"))
+                                }
+                                if (includePlan) {
+                                    Text("Review the suggested slots against your prescription. Set daily times and a last day where applicable. Deselect all slots to leave a medicine out.")
                                     scheduleDrafts.forEachIndexed { idx, draft ->
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(
-                                                text = draft.displayTitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.inkPrimary
-                                            )
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                DoseSlot.entries.forEach { slot ->
-                                                    val selected = slot in draft.slots
-                                                    Surface(
-                                                        shape = RoundedCornerShape(MedZRadii.chip),
-                                                        color = Color.Transparent,
-                                                        modifier = Modifier
-                                                            .minimumInteractiveComponentSize()
-                                                            .glassClick(if (selected) Glass.Thumb else Glass.Track) {
-                                                                val nextSlots = if (selected && draft.slots.size > 1) {
-                                                                    draft.slots - slot
-                                                                } else if (selected) {
-                                                                    draft.slots
-                                                                } else {
-                                                                    (draft.slots + slot).sortedBy { it.sortOrder }
-                                                                }
-                                                                scheduleDrafts = scheduleDrafts.toMutableList().also {
-                                                                    it[idx] = draft.copy(slots = nextSlots)
-                                                                }
-                                                            }
-                                                            .testTag("dose_chip_${idx}_${slot.name.lowercase()}")
-                                                    ) {
-                                                        Text(
-                                                            text = slot.label,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = colors.inkPrimary,
-                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
+                                        Text(draft.displayTitle, fontWeight = FontWeight.Bold)
+                                        if (draft.instructions.isNotBlank()) Text(draft.instructions)
+                                        DoseTimes(draft) { edited ->
+                                            scheduleDrafts = scheduleDrafts.toMutableList().also { it[idx] = edited }
                                         }
                                     }
+                                    if (duplicatePlan) Text("A medicine is already scheduled or listed twice. Deselect its slots here and review it in Medicines.",
+                                        color = MaterialTheme.colorScheme.error)
                                 }
                             }
-
-                            // Primary one-tap: Save & Add to Daily Schedule
                             GlassButton(
                                 onClick = {
                                     val editedMeds = currentMedModels
                                     val editedLabs = currentLabModels
                                     val summary = PrescriptionExtrasCodec.formatMedicationsSummary(editedMeds)
-                                    val syncedSchedule = scheduleDrafts
+                                    val syncedSchedule = if (includePlan) selectedPlan else emptyList()
                                     viewModel.saveEditedPrescription(
                                         doctorName = doctorEdit,
                                         date = dateEdit,
@@ -1119,49 +1075,12 @@ fun ScanPrescriptionScreen(
                                         )
                                     }
                                 },
-                                enabled = canSave && appPreferences != null && scheduleDrafts.isNotEmpty() && scheduleDrafts.all { it.slots.isNotEmpty() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .testTag("save_and_schedule_button"),
+                                enabled = canSave && (!includePlan || (selectedPlan.isNotEmpty() &&
+                                    selectedPlan.all { it.scheduleReady } && !duplicatePlan)),
+                                modifier = Modifier.fillMaxWidth().height(54.dp)
+                                    .testTag(if (includePlan) "save_and_schedule_button" else "save_prescription_button")
                             ) {
-                                Icon(imageVector = Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Confirm, Save & Add to Schedule", fontWeight = FontWeight.Bold)
-                            }
-
-                            // Secondary: Save to Vault without modifying daily schedule
-                            GlassButton(
-                                variant = Glass.Clear,
-                                onClick = {
-                                    val editedMeds = currentMedModels
-                                    val editedLabs = currentLabModels
-                                    val summary = PrescriptionExtrasCodec.formatMedicationsSummary(editedMeds)
-                                    viewModel.saveEditedPrescription(
-                                        doctorName = doctorEdit,
-                                        date = dateEdit,
-                                        diagnosis = diagnosisEdit,
-                                        medicationsSummary = summary,
-                                        notes = notesEdit,
-                                        medications = editedMeds,
-                                        recommendedLabTests = editedLabs
-                                    ) { newPrescriptionId ->
-                                        appPreferences?.savePrescriptionExtras(
-                                            prescriptionId = newPrescriptionId,
-                                            medications = editedMeds,
-                                            recommendedLabTests = editedLabs
-                                        )
-                                    }
-                                },
-                                enabled = canSave,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("save_prescription_button"),
-                            ) {
-                                Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Confirm & Save Only", fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
+                                Text(if (includePlan) "Save & schedule" else "Save prescription", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1172,7 +1091,7 @@ fun ScanPrescriptionScreen(
     }
 }
 
-private fun buildSyncedSchedule(
+internal fun buildSyncedSchedule(
     editedMeds: List<MedicationItem>
 ): List<ScheduledMedication> {
     if (editedMeds.isEmpty()) return emptyList()

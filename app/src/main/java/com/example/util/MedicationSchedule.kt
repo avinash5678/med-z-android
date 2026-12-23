@@ -3,6 +3,14 @@ package com.example.util
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+
+fun doseDay(now: Long = System.currentTimeMillis()) =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+
+fun clockLabel(minutes: Int) = String.format(Locale.US, "%02d:%02d", minutes / 60, minutes % 60)
 
 enum class DoseSlot(val label: String, val sortOrder: Int) {
     MORNING("Morning", 0),
@@ -34,8 +42,15 @@ data class ScheduledMedication(
     val dosage: String = "",
     val instructions: String = "",
     val slots: List<DoseSlot> = emptyList(),
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val minutes: Map<DoseSlot, Int> = emptyMap(),
+    val through: String = ""
 ) {
+    fun activeOn(day: String) = through.isBlank() || day <= through
+    fun timeLabel(slot: DoseSlot) = minutes[slot]?.let(::clockLabel) ?: slot.label
+    val scheduleReady: Boolean get() = slots.isNotEmpty() &&
+        slots.all { (minutes[it] ?: -1) in 0..1439 } &&
+        slots.map { minutes.getValue(it) }.zipWithNext().all { (a, b) -> a < b }
     val displayTitle: String
         get() = listOf(name.trim(), dosage.trim()).filter { it.isNotBlank() }.joinToString(" ")
 }
@@ -48,6 +63,7 @@ object MedicationScheduleParser {
 
     fun parseSlots(frequency: String, timing: String = "", extraText: String = ""): List<DoseSlot> {
         val combined = "$frequency $timing $extraText".lowercase()
+        if (Regex("""\b(prn|as needed|if needed|weekly|monthly|alternate days?|every other day|qod|sos|qid|q6h)\b""").containsMatchIn(combined)) return emptyList()
         val explicit = mutableSetOf<DoseSlot>()
 
         // Explicit time-of-day cues
@@ -117,6 +133,10 @@ object MedicationScheduleParser {
                     put("dosage", item.dosage)
                     put("instructions", item.instructions)
                     put("slots", slotsArr)
+                    put("through", item.through)
+                    put("minutes", JSONObject().apply {
+                        item.minutes.forEach { (slot, time) -> put(slot.name, time) }
+                    })
                     put("createdAtMs", item.createdAtMs)
                 }
             )
@@ -150,7 +170,12 @@ object MedicationScheduleParser {
                             dosage = obj.optString("dosage"),
                             instructions = obj.optString("instructions"),
                             slots = slots.distinct().sortedBy { it.sortOrder },
-                            createdAtMs = obj.optLong("createdAtMs", 0L)
+                            createdAtMs = obj.optLong("createdAtMs", 0L),
+                            through = obj.optString("through"),
+                            minutes = slots.mapNotNull { slot ->
+                                obj.optJSONObject("minutes")?.optInt(slot.name, -1)
+                                    ?.takeIf { it in 0..1439 }?.let { slot to it }
+                            }.toMap()
                         )
                     )
                 }

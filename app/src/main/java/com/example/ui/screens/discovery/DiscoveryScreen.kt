@@ -235,9 +235,9 @@ fun DiscoveryScreen(
             if (isCareFinderMode) {
                 item(key = "care_actions") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (state.activeTab == DiscoveryTab.LABS) {
-                            GlassButton(onClick = { showLabReport = true }, modifier = Modifier.weight(1f)) {
-                                Text("Analyze Lab Report", style = MaterialTheme.typography.labelMedium)
+                        if (state.activeTab == DiscoveryTab.LABS && recordsViewModel != null) {
+                            GlassButton(onClick = { showLabReport = true }, modifier = Modifier.weight(1f).testTag("lab_trends_add_report_button")) {
+                                Text("Add lab report", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         GlassButton(variant = Glass.Clear, onClick = onOpenAppointments,
@@ -492,8 +492,7 @@ fun DiscoveryScreen(
                     item(key = "lab_trends") {
                         val health by recordsViewModel.sharedState.collectAsState()
                         LabTrendsCard(
-                            seriesList = remember(health.records) { LabBiomarkerAnalyzer.extractSeries(health.records) },
-                            onAddLabReportClick = { showLabReport = true }
+                            seriesList = remember(health.records) { LabBiomarkerAnalyzer.extractSeries(health.records) }
                         )
                     }
                     item(key = "lab_guide") {

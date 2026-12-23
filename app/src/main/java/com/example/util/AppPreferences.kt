@@ -80,6 +80,7 @@ data class AppSettingsState(
     val watchSyncSteps: Boolean = true,
     val watchSyncSleep: Boolean = true,
     val watchSyncSpO2Ecg: Boolean = true,
+    val doseAlerts: Boolean = false,
     val scheduledMedications: List<ScheduledMedication> = emptyList(),
     val doseLogRevision: Int = 0,
     val careLocationLabel: String? = null,
@@ -156,6 +157,7 @@ class AppPreferences(
             watchSyncSteps = safeBoolean("watch_sync_steps", true),
             watchSyncSleep = safeBoolean("watch_sync_sleep", true),
             watchSyncSpO2Ecg = safeBoolean("watch_sync_spo2_ecg", true),
+            doseAlerts = safeBoolean("dose_alerts", false),
             scheduledMedications = MedicationScheduleParser.fromJsonString(
                 safeString("scheduled_medications_json")
             ),
@@ -341,15 +343,24 @@ class AppPreferences(
         _state.value = _state.value.copy(watchSyncSpO2Ecg = enabled)
     }
 
+    fun setDoseAlerts(enabled: Boolean) {
+        prefs.edit().putBoolean("dose_alerts", enabled).apply()
+        _state.value = _state.value.copy(doseAlerts = enabled)
+    }
+
+    fun updateMedication(item: ScheduledMedication) {
+        require(item.scheduleReady && item.name.isNotBlank())
+        persistScheduledMedications(_state.value.scheduledMedications.map { if (it.id == item.id) item else it })
+    }
+
     // Scheduled Medications (local daily plan from Scan Rx)
     fun addScheduledMedications(newItems: List<ScheduledMedication>) {
         if (newItems.isEmpty()) return
         val current = _state.value.scheduledMedications.toMutableList()
         newItems.forEach { incoming ->
             val exists = current.any {
-                it.prescriptionId != null &&
-                    it.prescriptionId == incoming.prescriptionId &&
-                    it.name.equals(incoming.name, ignoreCase = true)
+                it.id == incoming.id || (it.prescriptionId == incoming.prescriptionId && it.activeOn(doseDay()) &&
+                    it.name.trim().equals(incoming.name.trim(), ignoreCase = true))
             }
             if (!exists) current.add(0, incoming)
         }
@@ -369,11 +380,16 @@ class AppPreferences(
         )
     }
 
-    private fun todayDateKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun loggedTime(id: String, slot: DoseSlot): String? =
+        safeString("dose_status_${id}_${slot.name}_${doseDay()}_at")
 
     fun setDoseLogStatus(medicationId: String, slot: DoseSlot, status: DoseLogStatus?) {
-        val key = "dose_status_${medicationId}_${slot.name}_${todayDateKey()}"
+        val key = "dose_status_${medicationId}_${slot.name}_${doseDay()}"
+        if (DoseLogStatus.fromName(safeString(key)) == status) return
         val editor = prefs.edit()
+        if (status == DoseLogStatus.TAKEN) {
+            editor.putString("${key}_at", SimpleDateFormat("HH:mm", Locale.US).format(Date()))
+        } else editor.remove("${key}_at")
         if (status == null) {
             editor.remove(key)
         } else {
@@ -384,7 +400,7 @@ class AppPreferences(
     }
 
     fun getDoseLogStatus(medicationId: String, slot: DoseSlot): DoseLogStatus? {
-        val key = "dose_status_${medicationId}_${slot.name}_${todayDateKey()}"
+        val key = "dose_status_${medicationId}_${slot.name}_${doseDay()}"
         return DoseLogStatus.fromName(safeString(key))
     }
 

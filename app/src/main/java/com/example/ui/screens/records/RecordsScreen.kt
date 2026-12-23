@@ -196,10 +196,15 @@ fun RecordsScreen(
                 showBookAppointmentSheet = true
             },
             onAddRecordClick = {
-                addRecordDefaultCategory = if (controls.selectedCategory == "Imaging") "Imaging"
-                else if (controls.selectedCategory == "Vaccines") "Vaccine"
-                else "Lab"
-                showAddRecordSheet = true
+                if (isPrescriptionsFilter) onNavigateToScan() else {
+                    addRecordDefaultCategory = when (controls.selectedCategory) {
+                        "Imaging" -> "Imaging"
+                        "Vaccines" -> "Vaccine"
+                        "General" -> "General"
+                        else -> "Lab"
+                    }
+                    showAddRecordSheet = true
+                }
             },
         )
 
@@ -383,9 +388,8 @@ fun RecordsScreen(
                     item(key = "prescriptions_empty", contentType = "empty_card") {
                         EmptyStateCard(
                             title = if (controls.debouncedQuery.isNotBlank()) "No matching prescriptions" else "No saved prescriptions yet",
-                            subtitle = "Scan an Indian prescription to extract medicines, dosage slots, pharmacy order links, and lab tests.",
-                            actionLabel = "Scan Rx",
-                            onActionClick = onNavigateToScan,
+                            subtitle = "Tap + above to scan a prescription, then review the medicines and lab tests.",
+
                             showIllustration = false
                         )
                     }
@@ -425,14 +429,7 @@ fun RecordsScreen(
                                 } else {
                                     "No ${controls.selectedCategory} saved"
                                 },
-                                subtitle = "Upload lab reports, imaging summaries, or vaccine cards to keep your health vault organized.",
-                                actionLabel = "Add Record",
-                                onActionClick = {
-                                    addRecordDefaultCategory = if (controls.selectedCategory == "Imaging") "Imaging"
-                                    else if (controls.selectedCategory == "Vaccines") "Vaccine"
-                                    else "Lab"
-                                    showAddRecordSheet = true
-                                },
+                                subtitle = "Tap + above to add a lab report, imaging summary or vaccine record.",
                                 showIllustration = true
                             )
                         }
@@ -473,7 +470,7 @@ fun RecordsScreen(
     }
 
     if (showAddRecordSheet) {
-        RecordEditor(viewModel, addRecordDefaultCategory, onNavigateToScan) { showAddRecordSheet = false }
+        RecordEditor(viewModel, addRecordDefaultCategory, labOnly = false) { showAddRecordSheet = false }
     }
 
     if (showBookAppointmentSheet) {
@@ -599,7 +596,7 @@ private fun VaultStickyHeader(
                     )
                     RoundIconButton(
                         icon = Icons.Rounded.Add,
-                        contentDescription = "Add health record",
+                        contentDescription = if (selectedCategory == "Prescriptions") "Scan prescription" else "Add health record",
                         onClick = onAddRecordClick,
                         variant = Glass.Primary,
                         modifier = Modifier.testTag("records_add_record_button")
@@ -1086,13 +1083,12 @@ private fun HealthRecordCard(
 internal fun RecordEditor(
     viewModel: RecordsViewModel,
     initialCategory: String = "Lab",
-    onOpenScanner: (() -> Unit)? = null,
+    labOnly: Boolean = true,
     onClose: () -> Unit
 ) {
     val controls by viewModel.controls.collectAsState()
     val isExtractingLab = controls.isExtractingLab
     val isSaving = controls.isSaving
-    val labReport = onOpenScanner == null
     val onDismiss = {
         viewModel.clearError()
         onClose()
@@ -1103,6 +1099,7 @@ internal fun RecordEditor(
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var title by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(initialCategory) }
+    val labReport = selectedCategory == "Lab"
     var date by remember { mutableStateOf(today) }
     var doctorOrLab by remember { mutableStateOf("") }
     var keyFindings by remember { mutableStateOf("") }
@@ -1132,41 +1129,36 @@ internal fun RecordEditor(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (labReport) "Review Lab Report" else "Add Health Record",
+                text = if (labOnly) "Add lab report" else "Add health record",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.inkPrimary
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!labReport) GlassButton(
-                    variant = Glass.Clear,
-                    onClick = { onDismiss(); onOpenScanner?.invoke() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Outlined.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Scan Rx")
-                }
-                GlassButton(
-                    variant = Glass.Clear,
-                    onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (attachedUri != null) "Photo Attached" else "Upload Photo")
+            if (!labOnly) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("Lab", "Imaging", "Vaccine", "General")) { cat ->
+                    PillChip(
+                        label = cat,
+                        selected = selectedCategory == cat,
+                        onClick = { if (!isExtractingLab && !isSaving) selectedCategory = cat }
+                    )
                 }
             }
 
+            if (labReport) {
+                Text("Choose a photo to extract results with AI, or enter the values below. Only the text you save goes into the vault.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                GlassButton(
+                    variant = Glass.Clear,
+                    enabled = !isExtractingLab && !isSaving,
+                    onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth().testTag("lab_choose_photo")
+                ) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (attachedUri == null) "Choose report photo" else "Change report photo")
+                }
+            }
             if (labReport && attachedUri != null) {
                 GlassButton(
                     variant = Glass.Sky,
@@ -1189,7 +1181,7 @@ internal fun RecordEditor(
                             }
                         }
                     },
-                    enabled = !isExtractingLab,
+                    enabled = !isExtractingLab && !isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -1198,11 +1190,11 @@ internal fun RecordEditor(
                     if (isExtractingLab) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), color = colors.accent, strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Extracting Lab Biomarkers...", fontWeight = FontWeight.Bold)
+                        Text("Reading report…", fontWeight = FontWeight.Bold)
                     } else {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Extract Lab Biomarkers (AI)", fontWeight = FontWeight.Bold)
+                        Text("Extract results from photo", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1223,20 +1215,9 @@ internal fun RecordEditor(
                 }
             }
 
-            if (labReport || attachedUri != null) {
-                Text("Check and edit every value before saving. Only the confirmed text is stored.",
-                    style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+            if (labReport && attachedUri != null) {
+                Text("Check each result and unit against the original report before saving.", style = MaterialTheme.typography.bodySmall)
             }
-            if (!labReport) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("Lab", "Imaging", "Vaccine", "General")) { cat ->
-                    PillChip(
-                        label = cat,
-                        selected = selectedCategory == cat,
-                        onClick = { selectedCategory = cat }
-                    )
-                }
-            }
-
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -1298,7 +1279,7 @@ internal fun RecordEditor(
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Glass.Primary.ink, strokeWidth = 2.dp)
                 } else {
-                    Text(if (labReport) "Confirm & Save Report" else "Save Record", fontWeight = FontWeight.Bold)
+                    Text(if (labReport) "Save lab report" else "Save record", fontWeight = FontWeight.Bold)
                 }
             }
         }

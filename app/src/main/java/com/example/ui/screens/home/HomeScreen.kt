@@ -306,10 +306,10 @@ fun HomeScreen(
             }
 
             val schedule = state.activeSchedule(appSettings.scheduledMedications)
-            val pending = DoseSlot.entries.firstNotNullOfOrNull { slot ->
-                schedule.firstOrNull { slot in it.slots && appPreferences.getDoseLogStatus(it.id, slot) == null }
-                    ?.let { "${slot.label} · ${it.displayTitle}" }
-            }
+            val pending = schedule.flatMap { med ->
+                med.slots.filter { appPreferences.getDoseLogStatus(med.id, it) == null }
+                    .map { slot -> (med.minutes[slot] ?: (1440 + slot.sortOrder)) to "${med.timeLabel(slot)} · ${med.displayTitle}" }
+            }.minByOrNull { it.first }?.second
             val upNext = pending ?: nextAppointment?.let { "${it.date} · ${it.time} · ${it.doctorName}" }
             if (upNext != null) {
                 item(key = "home_up_next") {
@@ -318,7 +318,7 @@ fun HomeScreen(
                         onClick = if (pending != null) onNavigateToMedicines else onNavigateToRecords
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Up Next", style = MaterialTheme.typography.labelLarge, color = colors.accent)
+                            Text(if (pending != null) "Unlogged" else "Up Next", style = MaterialTheme.typography.labelLarge, color = colors.accent)
                             Spacer(Modifier.width(12.dp))
                             Text(upNext, style = MaterialTheme.typography.bodyMedium, color = colors.inkPrimary,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)

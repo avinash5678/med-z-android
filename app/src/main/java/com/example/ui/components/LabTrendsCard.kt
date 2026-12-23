@@ -75,7 +75,6 @@ private val LabCardCorner = MedZRadii.card
 @Composable
 fun LabTrendsCard(
     seriesList: List<BiomarkerSeries>,
-    onAddLabReportClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MedZTheme.colors
@@ -107,34 +106,6 @@ fun LabTrendsCard(
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.inkSecondary
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(MedZRadii.chip))
-                    .background(colors.cardSurface)
-                    .border(0.75.dp, colors.divider, RoundedCornerShape(MedZRadii.chip))
-                    .clickable(role = Role.Button) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onAddLabReportClick()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("lab_trends_add_report_button"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add or extract lab report",
-                    tint = colors.accent,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "Log Lab",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.inkPrimary
                 )
             }
         }

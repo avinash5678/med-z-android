@@ -119,14 +119,6 @@ fun ProfileScreen(
     val colors = MedZTheme.colors
     val context = LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
-    val notifPrefs = remember { context.getSharedPreferences("medz_notification_prefs", Context.MODE_PRIVATE) }
-
-    var medRemindersEnabled by remember {
-        mutableStateOf(runCatching { notifPrefs.getBoolean("med_reminders", true) }.getOrDefault(true))
-    }
-    var vitalsRemindersEnabled by remember {
-        mutableStateOf(runCatching { notifPrefs.getBoolean("vitals_reminders", true) }.getOrDefault(true))
-    }
     var showEditSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
@@ -562,32 +554,7 @@ fun ProfileScreen(
 
                         HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
 
-                        // Reminders toggles
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Medication & Vitals Reminders", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
-                                Text("Keep schedules and weekly trends current", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-                            }
-                            Switch(
-                                checked = medRemindersEnabled && vitalsRemindersEnabled,
-                                onCheckedChange = {
-                                    medRemindersEnabled = it
-                                    vitalsRemindersEnabled = it
-                                    notifPrefs.edit()
-                                        .putBoolean("med_reminders", it)
-                                        .putBoolean("vitals_reminders", it)
-                                        .apply()
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
-                            )
-                        }
+                        com.example.ui.screens.prescriptions.DoseAlertSwitch(appPreferences)
 
                         HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 18.dp))
 

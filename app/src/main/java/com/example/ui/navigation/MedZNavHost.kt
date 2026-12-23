@@ -239,6 +239,13 @@ private fun ProfileNavHost(
     val watchUiState by smartwatchViewModel.uiState.collectAsState()
     var isPinUnlocked by remember(currentUserId) { mutableStateOf(!accountSettings.hasAppPin) }
 
+    val medicines = sharedHealthState.activeSchedule(settings.scheduledMedications)
+    LaunchedEffect(activeScopeKey, sharedHealthState.isLoading, medicines, settings.doseAlerts, settings.doseLogRevision, accountSettings.hasAppPin) {
+        if (!sharedHealthState.isLoading || !settings.doseAlerts || medicines.isNotEmpty()) {
+            com.example.util.DoseAlerts.sync(context, currentUserId, activeProfile, medicines, settings.doseAlerts)
+        }
+    }
+
     // Keep offline Emergency Medical ID cache & Self metadata synced with live state
     LaunchedEffect(sharedHealthState, settings.scheduledMedications, activeProfileId) {
         emergencyIdCache.syncFromLiveState(sharedHealthState, settings.scheduledMedications)
@@ -504,6 +511,7 @@ private fun ProfileNavHost(
 
                         subPage(Screen.ScanPrescription) {
                             ScanPrescriptionScreen(
+                                activeMedicines = medicines,
                                 viewModel = prescriptionViewModel,
                                 userAllergies = sharedHealthState.userProfile?.allergies,
                                 appPreferences = activeAppPreferences,

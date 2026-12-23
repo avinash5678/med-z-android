@@ -119,7 +119,7 @@ jobs:
         id: build_apk
         shell: bash
         run: |
-          gradle :app:assembleDebug --stacktrace --no-daemon
+          gradle :app:assembleDebug :app:testDebugUnitTest --tests com.example.DosePlanTest --stacktrace --no-daemon
 
       - name: Verify debug APK
         shell: bash

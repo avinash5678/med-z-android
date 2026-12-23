@@ -104,6 +104,7 @@ fun MedZAppRoot(
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { fa ->
+            if (fa.currentUser?.isEmailVerified != true) com.example.util.DoseAlerts.stop(context)
             currentUser = fa.currentUser
             if (fa.currentUser?.uid != restoredUid) restoredUid = null
             verified = fa.currentUser?.isEmailVerified == true

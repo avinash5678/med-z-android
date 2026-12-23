@@ -68,9 +68,9 @@ data class SharedHealthState(
     val activePrescriptions: List<Prescription>
         get() = prescriptions.filter { it.status == "active" }
 
-    fun activeSchedule(items: List<ScheduledMedication>): List<ScheduledMedication> {
+    fun activeSchedule(items: List<ScheduledMedication>, day: String = com.example.util.doseDay()): List<ScheduledMedication> {
         val activeIds = activePrescriptions.map { it.id }.toSet()
-        return items.filter { it.slots.isNotEmpty() && (it.prescriptionId == null || it.prescriptionId in activeIds) }
+        return items.filter { it.activeOn(day) && it.slots.isNotEmpty() && (it.prescriptionId == null || it.prescriptionId in activeIds) }
     }
 
     fun metricsInRange(days: Int): List<HealthMetric> = ClinicalEvaluator.filterMetricsByDays(metrics, days)
