@@ -1,6 +1,13 @@
 package com.example.ui.screens.auth
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import android.os.SystemClock
+import androidx.compose.ui.platform.LocalContext
+import com.example.BuildConfig
+import com.example.util.getAppCheckDebugToken
+import com.google.firebase.functions.FirebaseFunctionsException.Code
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +34,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal fun emailErrorMessage(code: Code?) = when (code) {
+    Code.RESOURCE_EXHAUSTED -> "Too many requests. Try again later."
+    Code.INVALID_ARGUMENT -> "Check your email address."
+    Code.PERMISSION_DENIED -> "Invalid or expired code. Use the latest code or request another."
+    Code.UNAUTHENTICATED -> if (BuildConfig.DEBUG)
+        "App verification failed. Register this installation’s debug token in Firebase App Check, then restart Med Z."
+    else "App verification failed. Check that you installed the official Med Z app."
+    Code.UNAVAILABLE -> "Email verification is unavailable. Try again later."
+    else -> "Email verification failed. Please try again."
+}
+
 @Composable
 internal fun EmailOtpForm(
     accountEmail: String?,
@@ -38,7 +56,7 @@ internal fun EmailOtpForm(
     var code by remember { mutableStateOf("") }
     var challenge by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<Exception?>(null) }
     var remaining by remember { mutableIntStateOf(0) }
     val email = address.trim()
     val sent = challenge != null
@@ -70,12 +88,7 @@ internal fun EmailOtpForm(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = when ((e as? FirebaseFunctionsException)?.code) {
-                    FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> "Too many requests. Try again later."
-                    FirebaseFunctionsException.Code.INVALID_ARGUMENT -> "Check your email address."
-                    FirebaseFunctionsException.Code.PERMISSION_DENIED -> "Invalid or expired code. Use the latest code or request another."
-                    else -> "Could not complete email verification. Check your connection and try again."
-                }
+                error = e
             } finally {
                 busy = false
             }
@@ -116,7 +129,26 @@ internal fun EmailOtpForm(
                     Text(if (remaining > 0) "Resend in ${remaining}s" else "Resend code")
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let {
+                val status = (it as? FirebaseFunctionsException)?.code
+                Text(emailErrorMessage(status), color = MaterialTheme.colorScheme.error)
+                if (BuildConfig.DEBUG && status == Code.UNAUTHENTICATED) {
+                    val context = LocalContext.current
+                    val token = remember { getAppCheckDebugToken(context) }
+                    if (!token.isNullOrBlank()) {
+                        var copied by remember { mutableStateOf(false) }
+                        TextButton(onClick = {
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            val clip = ClipData.newPlainText("App Check debug token", token)
+                            clip.description.extras = PersistableBundle().apply {
+                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                            }
+                            clipboard?.setPrimaryClip(clip)
+                            copied = clipboard != null
+                        }) { Text(if (copied) "Token copied" else "Copy App Check debug token") }
+                    }
+                }
+            }
             GlassButton(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy && if (sent) code.length == 6 else EmailOtp.validAddress(email),
