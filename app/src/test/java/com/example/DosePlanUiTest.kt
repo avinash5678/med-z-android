@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -54,10 +55,16 @@ class DosePlanUiTest {
         val item = ScheduledMedication(name = "Sample", slots = listOf(DoseSlot.MORNING))
         rule.setContent {
             MyApplicationTheme(MedZVisualTheme.MINIMAL_ORANGE) {
-                MedicineEditor(item, emptyList(), prefs) {}
+                var editing by remember { mutableStateOf(false) }
+                val active = listOf(item)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DailyPlan(active, prefs, null) { editing = true }
+                }
+                if (editing) MedicineEditor(item, active, prefs) { editing = false }
             }
         }
-        rule.onNodeWithText("Set time").assertExists()
+        rule.onNodeWithText("Edit").performScrollTo().performClick()
+        rule.onNodeWithText("Set time").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Save schedule").assertIsNotEnabled()
     }
 }
